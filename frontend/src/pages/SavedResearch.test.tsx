@@ -173,3 +173,69 @@ it.each([true, false])("saves completed comparison provenance with response inte
   ]);
   expect(requestsTo("/strategies/backtest")).toHaveLength(0);
 });
+
+function seedFullHistory() {
+  const history: BacktestHistoryItem[] = Array.from({ length: 50 }, (_, index) => ({
+    id: `older-${index}`, date: start, ticker: "SPY", strategy: "rsi_mean_reversion",
+    total_return_pct: 12, sharpe_ratio: 1, max_drawdown: -4, total_trades: 0,
+    result: result("rsi_mean_reversion"),
+  }));
+  useBacktestStore.setState({ history });
+  localStorage.setItem("alphalab_history", JSON.stringify(history));
+  return history;
+}
+
+async function rejectHistorySave(save: HTMLElement, history: BacktestHistoryItem[]) {
+  const disk = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Storage is full", "QuotaExceededError");
+  });
+  fireEvent.click(save);
+  await screen.findByText(/could not save/i);
+  expect(disk).toHaveBeenCalledTimes(1);
+  expect(savedRuns()).toEqual(history);
+  expect(useBacktestStore.getState().history).toBe(history);
+  expect(save).toBeEnabled();
+  disk.mockRestore();
+}
+
+it("keeps a completed backtest and prior history when browser storage rejects a save", async () => {
+  const history = seedFullHistory();
+  await mount("/backtest");
+  setWindow();
+  fireEvent.click(button("Run backtest"));
+  const save = await screen.findByRole("button", { name: "Save to history" });
+  const currentRun = useBacktestStore.getState().currentRun;
+
+  await rejectHistorySave(save, history);
+  expect(useBacktestStore.getState().currentRun).toBe(currentRun);
+
+  fireEvent.click(save);
+  expect(button("Saved to history")).toBeDisabled();
+  expect(savedRuns()).toEqual([currentRun, ...history.slice(0, 49)]);
+  expect(requestsTo("/strategies/backtest")).toHaveLength(1);
+});
+
+it("keeps completed comparison results and prior history when browser storage rejects a save", async () => {
+  const history = seedFullHistory();
+  const completed = [result("ma_crossover"), result("rsi_mean_reversion")];
+  responses["/compare"] = {
+    status: "ok", data: Object.fromEntries(completed.map((run) => [run.strategy, run])),
+  };
+  await mount("/compare");
+  setWindow();
+  fireEvent.click(button("Run comparison"));
+  const summary = await screen.findByRole("heading", { name: "SPY, 2 strategies" });
+  const save = button("Save to history");
+  const success = "Saved completed comparison runs to the Overview";
+
+  await rejectHistorySave(save, history);
+  expect(summary).toBeInTheDocument();
+  expect(screen.queryByText(success)).not.toBeInTheDocument();
+
+  fireEvent.click(save);
+  await screen.findByText(success);
+  const runs = savedRuns();
+  expect(runs.slice(0, 2).map((entry) => entry.result)).toEqual(completed);
+  expect(runs.slice(2)).toEqual(history.slice(0, 48));
+  expect(requestsTo("/compare")).toHaveLength(1);
+});
