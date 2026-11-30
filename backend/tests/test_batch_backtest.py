@@ -321,3 +321,46 @@ def test_batch_preserves_single_backtest_coverage_warning():
     warnings = single.get_json()["data"]["data_quality_warnings"]
     assert any("before the requested end" in warning for warning in warnings)
     assert batch.get_json()["data"]["results"][0]["data_quality_warnings"] == warnings
+
+
+@patch("alphalab.api.routes.DataFetcher")
+def test_batch_bollinger_volume_filter_false_alias_matches_boolean(fetcher):
+    sessions = pd.bdate_range("2024-01-02", periods=32)
+    close = pd.Series([100.0] * 30 + [104.0, 104.0], index=sessions)
+    bars = pd.DataFrame(
+        {
+            "Open": close,
+            "High": close + 0.25,
+            "Low": close - 0.25,
+            "Close": close,
+            "Volume": 1000,
+        }
+    )
+    fetcher.return_value.fetch.side_effect = lambda *args: {
+        "data": bars.copy(),
+        "metadata": {"from_cache": True},
+    }
+    client = create_app().test_client()
+    payload = {
+        "tickers": ["TEST"],
+        "strategy": "bollinger_breakout",
+        "start_date": sessions[0].date().isoformat(),
+        "end_date": sessions[-1].date().isoformat(),
+        "interval": "1d",
+        "risk_settings": {"stop_loss_pct": 10, "take_profit_pct": 20},
+        "drawdown_halt_enabled": False,
+    }
+
+    final_values = []
+    for flag in (False, "false"):
+        response = client.post(
+            "/api/strategies/batch-backtest",
+            json={**payload, "params": {"confirmation_bars": 1, "volume_filter": flag}},
+        )
+        assert response.status_code == 200, response.json
+        data = response.json["data"]
+        assert not data["errors"]
+        final_values.append(data["results"][0]["final_value"])
+
+    assert final_values[0] < 100_000  # The unfiltered breakout incurs entry costs.
+    assert final_values[1] == final_values[0]
