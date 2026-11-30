@@ -75,7 +75,7 @@ class DataFetcher:
 
         # Check cache first
         cached = self.cache.get(ticker, interval, start_date, end_date)
-        if cached is not None:
+        if cached is not None and not cached.empty and len(cached) >= 5:
             logger.info("Returning cached data for %s (%d rows)", ticker, len(cached))
             return self._build_result(
                 ticker,
@@ -91,15 +91,14 @@ class DataFetcher:
         self._validate_ticker(ticker)
 
         # Download with retries
-        df = self._download_with_retry(ticker, start_date, end_date, interval)
+        df = self._standardize(
+            self._download_with_retry(ticker, start_date, end_date, interval)
+        )
 
         if df.empty or len(df) < 5:
             raise InsufficientDataError(
                 f"Only {len(df)} records returned for {ticker}. Need at least 5."
             )
-
-        # Standardize columns
-        df = self._standardize(df)
 
         # Quality checks
         quality = self._quality_check(df, ticker)
@@ -258,10 +257,11 @@ class DataFetcher:
 
         df.index = pd.to_datetime(df.index)
         df.index.name = "Date"
-        df = df.sort_index()
-
-        # Drop duplicate dates
-        df = df[~df.index.duplicated(keep="last")]
+        # Keep the provider's last correction before sorting. Sorting equal
+        # timestamps first can change which observation comes last.
+        duplicates = df.index.duplicated(keep="last")
+        df = df[~duplicates].sort_index()
+        df.attrs["provider_duplicates_removed"] = int(duplicates.sum())
         return df
 
     @staticmethod
