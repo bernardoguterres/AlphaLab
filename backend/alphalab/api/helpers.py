@@ -64,13 +64,13 @@ def _fetch_and_prepare(
     return featured, report, None
 
 
-# Calendar-day slack before a gap at either end is reported: covers weekends,
+# Calendar-day slack before a gap is reported: covers weekends,
 # holidays and the bar size itself.
 _COVERAGE_SLACK_DAYS = {"1d": 7, "1wk": 14, "1mo": 45}
 
 
 def _coverage_warnings(index, start_date, end_date, interval: str = "1d") -> list:
-    """Warn when the data starts after / ends before the requested window.
+    """Warn about large gaps at the edges or inside the requested window.
 
     A run silently covering a shorter period than asked for looked like a
     normal result (a corrupted cache entry ending 14 months early went
@@ -82,8 +82,9 @@ def _coverage_warnings(index, start_date, end_date, interval: str = "1d") -> lis
 
     slack = pd.Timedelta(days=_COVERAGE_SLACK_DAYS.get(interval, 7))
     idx = pd.DatetimeIndex(index)
-    first = idx.min().tz_localize(None) if idx.tz is not None else idx.min()
-    last = idx.max().tz_localize(None) if idx.tz is not None else idx.max()
+    if idx.tz is not None:
+        idx = idx.tz_localize(None)
+    first, last = idx.min(), idx.max()
     start = pd.Timestamp(start_date)
     end = min(pd.Timestamp(end_date), pd.Timestamp(datetime.now(timezone.utc).date()))
     out = []
@@ -97,6 +98,15 @@ def _coverage_warnings(index, start_date, end_date, interval: str = "1d") -> lis
             f"Data ends {last.date()}, {(end - last).days} days before the "
             f"requested end {end.date()}"
         )
+
+    days = idx.normalize()
+    observed = days[(days >= start) & (days <= end)].unique().sort_values()
+    for left, right in zip(observed[:-1], observed[1:]):
+        if right - left > slack:
+            out.append(
+                f"Data gap between {left.date()} and {right.date()} "
+                f"({(right - left).days} calendar days between bars)"
+            )
     return out
 
 
