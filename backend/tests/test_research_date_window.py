@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from alphalab.api.routes import create_app
+from alphalab.backtest.engine import BacktestEngine
 from alphalab.data import fetcher
 from alphalab.data.cache_manager import CacheManager
 
@@ -122,3 +123,102 @@ def test_research_uses_inclusive_request_window(monkeypatch, tmp_path, mode, ove
         assert result["final_backtest"]["total_return_pct"] == pytest.approx(
             expected_return, abs=return_tolerance
         )
+
+
+@pytest.mark.parametrize("source", ["provider", "parquet"])
+@pytest.mark.parametrize(
+    ("route", "options"),
+    [
+        ("optimize", {"param_grid": {"short_window": [5], "long_window": [10]}}),
+        (
+            "optimize",
+            {
+                "param_grid": {"short_window": [5], "long_window": [10]},
+                "walk_forward": True,
+                "n_folds": 2,
+            },
+        ),
+        (
+            "optimize/heatmap",
+            {
+                "param1_name": "short_window",
+                "param1_min": 5,
+                "param1_max": 5,
+                "param1_step": 1,
+                "param2_name": "long_window",
+                "param2_min": 10,
+                "param2_max": 10,
+                "param2_step": 1,
+            },
+        ),
+        ("backtest", {}),
+        ("compare", {"strategies": ["ma_crossover", "rsi_mean_reversion"]}),
+        ("batch-backtest", {"tickers": ["SPY"]}),
+    ],
+    ids=["grid", "walk-forward", "heatmap", "single", "compare", "batch"],
+)
+def test_backtest_routes_use_bar_timezone(
+    monkeypatch, tmp_path, route, options, source
+):
+    # Local midnight moves from 05:00 to 04:00 UTC across daylight saving time.
+    dates = pd.bdate_range("2024-03-01", periods=32, tz="America/New_York", name="Date")
+    close = pd.Series(range(100, 132), index=dates, dtype=float)
+    bars = pd.DataFrame(
+        {
+            "Open": close,
+            "High": close + 1,
+            "Low": close - 1,
+            "Close": close,
+            "Volume": 1000.0,
+        }
+    )
+    expected = dates[1:-1]
+    start, end = (date.strftime("%Y-%m-%d") for date in expected[[0, -1]])
+    download = Mock(return_value=bars.copy())
+    monkeypatch.setattr(fetcher.yf, "download", download)
+    monkeypatch.setattr(
+        fetcher.yf, "Ticker", Mock(return_value=Mock(info={"regularMarketPrice": 100}))
+    )
+    cache = CacheManager(tmp_path / "prices")
+    if source == "parquet":
+        cache.put("SPY", "1d", start, end, bars)
+    app = create_app()
+    app.extensions["fetcher"].cache = cache
+
+    # Capture the actual simulation index before HTTP date serialization.
+    simulated = []
+    simulate = BacktestEngine._simulate
+
+    def record_simulation(engine, data, *args, **kwargs):
+        simulated.append(data.index)
+        return simulate(engine, data, *args, **kwargs)
+
+    monkeypatch.setattr(BacktestEngine, "_simulate", record_simulation)
+    path = "/api/compare" if route == "compare" else f"/api/strategies/{route}"
+    response = app.test_client().post(
+        path,
+        json={
+            "ticker": "SPY",
+            "strategy": "ma_crossover",
+            "start_date": start,
+            "end_date": end,
+            **options,
+        },
+    )
+    assert response.status_code == 200, response.json
+    if route == "batch-backtest":
+        assert response.json["data"]["errors"] == []
+    if route == "compare":
+        assert len(simulated) == 2, response.json
+    if options.get("walk_forward"):
+        assert len(response.json["data"]["all_results"]) == 2
+        assert all(index.isin(expected).all() for index in simulated)
+        pd.testing.assert_index_equal(simulated[-1], expected)
+    else:
+        assert simulated, response.json
+        for index in simulated:
+            pd.testing.assert_index_equal(index, expected)
+    if source == "parquet":
+        download.assert_not_called()
+    else:
+        download.assert_called_once()
