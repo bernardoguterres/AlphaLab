@@ -68,18 +68,33 @@ class MovingAverageCrossover(BaseStrategy):
         return cols
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
+        return self._generate_signals(data, first_bar=0)
+
+    def generate_signals_with_history(
+        self, data: pd.DataFrame, history: pd.DataFrame
+    ) -> pd.DataFrame:
+        if history.empty:
+            return self.generate_signals(data)
+        bars = pd.concat([history, data])
+        return self._generate_signals(bars, first_bar=len(history))
+
+    def _generate_signals(self, bars: pd.DataFrame, first_bar: int) -> pd.DataFrame:
         p = self.params
         short_w = p["short_window"]
         long_w = p["long_window"]
-        close = data["Close"]
+        close = bars["Close"]
 
         short_ma = close.rolling(short_w, min_periods=short_w).mean()
         long_ma = close.rolling(long_w, min_periods=long_w).mean()
+        prev_short = short_ma.shift(1).iloc[first_bar:]
+        prev_long = long_ma.shift(1).iloc[first_bar:]
 
+        # Keep the preceding averages for the boundary comparison, then
+        # generate signals and apply cooldown only within the scored window.
+        data = bars.iloc[first_bar:]
+        short_ma = short_ma.iloc[first_bar:]
+        long_ma = long_ma.iloc[first_bar:]
         signals = self._init_signals_frame(data)
-
-        prev_short = short_ma.shift(1)
-        prev_long = long_ma.shift(1)
 
         # Raw crossover detection
         cross_up = (prev_short <= prev_long) & (short_ma > long_ma)
@@ -93,7 +108,8 @@ class MovingAverageCrossover(BaseStrategy):
         # Volume confirmation
         vol_ok = pd.Series(True, index=data.index)
         if p["volume_confirmation"] and "Volume" in data.columns:
-            vol_avg = data["Volume"].rolling(p["volume_avg_period"]).mean()
+            vol_avg = bars["Volume"].rolling(p["volume_avg_period"]).mean()
+            vol_avg = vol_avg.iloc[first_bar:]
             vol_ok = data["Volume"] > vol_avg
 
         # Separation and volume filters screen ENTRIES only. Applying them to
