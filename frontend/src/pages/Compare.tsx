@@ -107,7 +107,7 @@ export default function Compare() {
 
   const handleSave = () => {
     if (!results || entries.length === 0) return;
-    addToHistory(entries.map(([strategy, result]) => ({
+    const saved = addToHistory(entries.map(([strategy, result]) => ({
       ...historyItem(result, results.ticker, strategy),
       research: {
         startDate: results.startDate,
@@ -117,6 +117,10 @@ export default function Compare() {
         qualityScore: null,
       },
     })));
+    if (!saved) {
+      toast.error("Could not save to history. Try again.");
+      return;
+    }
     toast.success("Saved completed comparison runs to the Overview");
   };
 
