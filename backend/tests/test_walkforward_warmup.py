@@ -58,3 +58,59 @@ def test_greenblatt_walk_forward_warms_indicators_without_training_positions(
     # The first test close crosses up, buys on the next open and marks at
     # 130. No signal or portfolio state from the training fold carries over.
     assert fold["avg_out_of_sample_score"] == pytest.approx(1.79505)
+
+
+@pytest.mark.parametrize(
+    ("cross_in_training", "cooldown_days", "expected_return"),
+    [(False, 0, 1.9700625), (True, 0, 0), (False, 20, 1.9700625)],
+    ids=["held-out-cross", "queued-training-buy", "fresh-cooldown"],
+)
+def test_ma_crossover_walk_forward_starts_fresh_with_warm_indicators(
+    cross_in_training, cooldown_days, expected_return
+):
+    dates = pd.bdate_range("2024-01-02", periods=60)
+    # The training buy falls within the 20-bar cooldown of the held-out cross.
+    training = [100.0] * 8 + [105.0] * 5 + [110.0] * 7
+    if cross_in_training:
+        training = [110.0] * 19 + [120.0]
+    close = training + [120.0] * 2 + [150.0] * 18 + list(range(149, 129, -1))
+    bars = pd.DataFrame(
+        {"Open": close, "Close": close, "Volume": 1_000_000}, index=dates
+    )
+    bars.loc[dates[20:22], "Open"] = [118.0, 125.0]
+    bars["High"] = bars[["Open", "Close"]].max(axis=1) + 0.5
+    bars["Low"] = bars[["Open", "Close"]].min(axis=1) - 0.5
+    fetcher = Mock()
+    fetcher.fetch.return_value = {"data": bars}
+    with patch("alphalab.api.routes.DataFetcher", return_value=fetcher):
+        client = create_app().test_client()
+
+    response = client.post(
+        "/api/strategies/optimize",
+        json={
+            "ticker": "AAPL",
+            "strategy": "ma_crossover",
+            "interval": "1d",
+            "start_date": dates[0].date().isoformat(),
+            "end_date": dates[-1].date().isoformat(),
+            "initial_capital": 100_000,
+            "param_grid": {
+                "short_window": [2],
+                "long_window": [5],
+                "volume_confirmation": [False],
+                "cooldown_days": [cooldown_days],
+            },
+            "risk_settings": {"stop_loss_pct": 50.0, "take_profit_pct": 100.0},
+            "drawdown_halt_enabled": False,
+            "optimization_target": "total_return_pct",
+            "walk_forward": True,
+            "n_folds": 2,
+        },
+    )
+    assert response.status_code == 200, response.get_json()
+    fold = response.get_json()["data"]["all_results"][0]
+    assert pd.Timestamp(fold["test_start"]) == dates[20]
+    assert pd.Timestamp(fold["test_end"]) == dates[39]
+    # The held-out cross buys 79 shares at the next open ($125 plus 0.05%
+    # slippage) and marks at $150. A cross on the last training bar cannot buy.
+    assert fold["avg_out_of_sample_score"] == pytest.approx(expected_return, abs=1e-9)
