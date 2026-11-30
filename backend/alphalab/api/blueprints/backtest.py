@@ -201,9 +201,11 @@ def optimize_strategy():
     metrics_calc = PerformanceMetrics()
 
     try:
+        # Keep computed features and bound the data before walk-forward splits it.
+        window = engine._filter_dates(featured, body.start_date, body.end_date)
         result = param_optimizer.grid_search(
             strategy_class=strategy_cls,
-            data=featured,
+            data=window,
             param_grid=body.param_grid,
             initial_capital=body.initial_capital,
             engine=engine,
@@ -290,7 +292,7 @@ def parameter_heatmap():
     try:
         result = param_optimizer.generate_heatmap(
             strategy_class=strategy_cls,
-            data=featured,
+            data=engine._filter_dates(featured, body.start_date, body.end_date),
             param1_name=body.param1_name,
             param1_values=_heatmap_values(axis1),
             param2_name=body.param2_name,
