@@ -189,8 +189,8 @@ class PerformanceMetrics:
         cagr = (1 + total) ** (1 / years) - 1 if total > -1 else -1
 
         rets = eq["return"].dropna()
-        monthly = self._period_returns(eq["value"], "ME")
-        yearly = self._period_returns(eq["value"], "YE")
+        monthly = self._period_returns(eq["value"], "M")
+        yearly = self._period_returns(eq["value"], "Y")
 
         return {
             "total_return_pct": round(total * 100, 2),
@@ -206,10 +206,13 @@ class PerformanceMetrics:
         }
 
     @staticmethod
-    def _period_returns(values: pd.Series, rule: str) -> pd.Series:
+    def _period_returns(values: pd.Series, freq: str) -> pd.Series:
         """Calendar-period returns INCLUDING the first (partial) period,
         measured from the starting value (it was previously dropped)."""
-        ends = values.resample(rule).last().dropna()
+        # Use local calendar periods without constructing timezone-aware
+        # midnights. Grouping keeps the last value in chronological order.
+        periods = values.index.tz_localize(None).to_period(freq)
+        ends = values.groupby(periods).last().dropna()
         if ends.empty:
             return ends
         end_arr = ends.to_numpy(dtype=float)
@@ -451,8 +454,8 @@ class PerformanceMetrics:
 
     @staticmethod
     def _consistency_metrics(eq: pd.DataFrame, periods_per_year: float) -> dict:
-        monthly = PerformanceMetrics._period_returns(eq["value"], "ME")
-        yearly = PerformanceMetrics._period_returns(eq["value"], "YE")
+        monthly = PerformanceMetrics._period_returns(eq["value"], "M")
+        yearly = PerformanceMetrics._period_returns(eq["value"], "Y")
 
         profitable_months = (monthly > 0).sum()
         total_months = len(monthly)
