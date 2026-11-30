@@ -69,6 +69,8 @@ export default function Compare() {
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<{
     ticker: string;
+    startDate: string;
+    endDate: string;
     settings: RunSettings;
     byStrategy: Record<string, BacktestResult>;
     failures: [string, string][];
@@ -95,7 +97,7 @@ export default function Compare() {
         if ("error" in outcome) failures.push([strategy, outcome.error]);
         else byStrategy[strategy] = outcome;
       }
-      setResults({ ticker, settings, byStrategy, failures });
+      setResults({ ticker, startDate, endDate, settings, byStrategy, failures });
     } catch (error) {
       toast.error(errorMessage(error, "Comparison failed"));
     } finally {
@@ -105,7 +107,16 @@ export default function Compare() {
 
   const handleSave = () => {
     if (!results || entries.length === 0) return;
-    addToHistory(entries.map(([strategy, r]) => historyItem(r, results.ticker, strategy)));
+    addToHistory(entries.map(([strategy, result]) => ({
+      ...historyItem(result, results.ticker, strategy),
+      research: {
+        startDate: results.startDate,
+        endDate: results.endDate,
+        interval: result.interval,
+        riskSettings: results.settings.risk,
+        qualityScore: null,
+      },
+    })));
     toast.success("Saved completed comparison runs to the Overview");
   };
 
