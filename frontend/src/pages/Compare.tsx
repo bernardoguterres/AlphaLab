@@ -111,6 +111,7 @@ export default function Compare() {
 
   const unselected = STRATEGY_TYPES.filter((s) => !selected.includes(s));
   const entries = results ? Object.entries(results.byStrategy) : [];
+  const warnedEntries = entries.filter(([, result]) => result.data_quality_warnings?.length);
   const benchmarkSource = entries[0];
   const benchmarkLabel = benchmarkSource?.[1].benchmark?.equity_curve?.length
     ? `Buy & hold (${strategyName(benchmarkSource[0])})`
@@ -186,6 +187,22 @@ export default function Compare() {
               <ul className="space-y-1 text-[13px] text-muted-foreground">
                 {results.failures.map(([name, message]) => (
                   <li key={name}><span className="text-foreground">{strategyName(name)}</span> — {message}</li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {warnedEntries.length > 0 && (
+            <Section title="Data quality warnings">
+              <ul className="space-y-2 text-[13px]">
+                {warnedEntries.map(([name, result]) => (
+                  <li key={name}>
+                    <span>{strategyName(name)}</span>
+                    <ul className="space-y-1 text-warning">
+                      {result.data_quality_warnings?.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  </li>
                 ))}
               </ul>
             </Section>
