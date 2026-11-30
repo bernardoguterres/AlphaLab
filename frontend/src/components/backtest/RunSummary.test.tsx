@@ -1,10 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 
 import { RunSummary } from "./RunSummary";
 import type { BacktestHistoryItem } from "@/types";
 
-vi.mock("@/components/charts/EquityChart", () => ({ EquityChart: () => null }));
+vi.mock("@/components/charts/EquityChart", () => ({
+  EquityChart: ({ data }: { data: BacktestHistoryItem["result"]["equity_curve"] }) => (
+    <output aria-label="Visible dates">{data.map((point) => point.date).join(",")}</output>
+  ),
+}));
 
 function run(warnings?: string[]): BacktestHistoryItem {
   const result = {
@@ -41,4 +45,19 @@ test("shows data warnings under the period", () => {
 test("renders no warning list when there are none (older saved runs too)", () => {
   render(<RunSummary run={run(undefined)} />);
   expect(screen.queryByLabelText("Data warnings")).toBeNull();
+});
+
+test.each([
+  { range: "1M", dates: ["2024-02-28", "2024-02-29", "2024-03-01", "2024-03-05", "2024-03-31"], first: 1 },
+  { range: "3M", dates: ["2024-02-28", "2024-02-29", "2024-03-05", "2024-05-31"], first: 1 },
+  { range: "1Y", dates: ["2023-02-27", "2023-02-28", "2023-03-01", "2024-02-29"], first: 1 },
+  { range: "YTD", dates: ["2023-12-31", "2024-01-01 00:00:00", "Tue, 02 Jan 2024 00:00:00 GMT", "2024-01-03T18:00:00Z"], first: 1 },
+  { range: "1M", dates: ["2024-01-01", "2024-03-31"], first: 0 },
+])("shows $range chart dates starting at index $first", ({ range, dates, first }) => {
+  const completed = run();
+  completed.result.equity_curve = dates.map((date, index) => ({ date, value: 100 + index }));
+  render(<RunSummary run={completed} />);
+  expect(screen.getByLabelText("Visible dates").textContent).toBe(dates.join(","));
+  fireEvent.click(screen.getByRole("button", { name: range }));
+  expect(screen.getByLabelText("Visible dates").textContent).toBe(dates.slice(first).join(","));
 });
