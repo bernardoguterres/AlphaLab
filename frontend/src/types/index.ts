@@ -437,6 +437,8 @@ export interface ParameterOptimizeResponse {
       sharpe_ratio: number;
       max_drawdown_pct: number;
     };
+    /** Coverage / gap warnings for the bars every combination ran on. */
+    data_quality_warnings?: string[];
   };
   message?: string;
 }
@@ -466,6 +468,7 @@ export interface HeatmapResponse {
     param2_name: string;
     param2_values: number[];
     heatmap_data: (number | null)[][];
+    data_quality_warnings?: string[];
   };
   message?: string;
 }

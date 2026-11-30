@@ -186,7 +186,7 @@ def optimize_strategy():
     body = OptimizeRequest(**json_body())
 
     interval = _resolve_interval(body.strategy, body.interval)
-    featured, _, err = _fetch_and_prepare(
+    featured, report, err = _fetch_and_prepare(
         fetcher, body.ticker, body.start_date, body.end_date, interval
     )
     if err:
@@ -213,6 +213,9 @@ def optimize_strategy():
             walk_forward=body.walk_forward,
             n_folds=body.n_folds,
         )
+        # Same data warnings a single backtest shows (coverage, gaps): every
+        # combination ran on these bars.
+        result["data_quality_warnings"] = report.warnings
         return jsonify({"status": "ok", "data": result})
     except ValueError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
@@ -270,7 +273,7 @@ def parameter_heatmap():
 
     fetcher = current_app.extensions["fetcher"]
     interval = _resolve_interval(body.strategy, body.interval)
-    featured, _, err = _fetch_and_prepare(
+    featured, report, err = _fetch_and_prepare(
         fetcher, body.ticker, body.start_date, body.end_date, interval
     )
     if err:
@@ -298,6 +301,7 @@ def parameter_heatmap():
             metrics_calc=metrics_calc,
             backtest_options=body.engine_options(),
         )
+        result["data_quality_warnings"] = report.warnings
         return jsonify({"status": "ok", "data": result})
     except ValueError as e:
         return jsonify({"status": "error", "message": str(e)}), 400

@@ -2,6 +2,8 @@
 (E2E finding, Nov 2026: a corrupted cache entry ending 14 months early was
 served as a normal result with no warning)."""
 
+from unittest.mock import Mock
+
 import pandas as pd
 import pytest
 
@@ -228,3 +230,81 @@ def test_backtest_response_carries_the_warning(monkeypatch):
     assert any(
         "Data ends 2023-10-31" in w for w in resp["data"]["data_quality_warnings"]
     )
+
+
+GAP_WARNING = (
+    "Data gap between 2022-01-31 and 2022-03-01 (29 calendar days between bars)"
+)
+WINDOW = {"ticker": "SPY", "start_date": "2022-01-03", "end_date": "2022-12-30"}
+
+
+@pytest.fixture
+def gapped_daily_app(monkeypatch, tmp_path):
+    """App whose yfinance returns daily SPY bars with February 2022 missing."""
+    from alphalab.api.routes import create_app
+    from alphalab.data import fetcher
+    from alphalab.data.cache_manager import CacheManager
+
+    daily = _idx(WINDOW["start_date"], WINDOW["end_date"])
+    daily = daily[(daily < "2022-02-01") | (daily >= "2022-03-01")]
+    close = 100 + pd.Series(range(len(daily)), index=daily) / 10
+    bars = pd.DataFrame(
+        {
+            "Open": close,
+            "High": close + 1,
+            "Low": close - 1,
+            "Close": close,
+            "Volume": 1e6,
+        }
+    )
+    ticker = Mock(return_value=Mock(info={"regularMarketPrice": 100}))
+    download = Mock(return_value=bars)
+    monkeypatch.setattr(fetcher.yf, "Ticker", ticker)
+    monkeypatch.setattr(fetcher.yf, "download", download)
+    app = create_app()
+    app.extensions["fetcher"].cache = CacheManager(tmp_path / "prices")
+    yield app
+    ticker.assert_called_once_with(WINDOW["ticker"])
+    download.assert_called_once_with(
+        WINDOW["ticker"],
+        start=WINDOW["start_date"],
+        end=WINDOW["end_date"],
+        interval="1d",
+        auto_adjust=True,
+        progress=False,
+    )
+
+
+def test_optimize_response_carries_the_data_warning(gapped_daily_app):
+    """Optimize used to discard the prepared quality report, so a grid search
+    over data with a month missing looked like a clean run."""
+    response = gapped_daily_app.test_client().post(
+        "/api/strategies/optimize",
+        json={
+            **WINDOW,
+            "strategy": "ma_crossover",
+            "param_grid": {"short_window": [5, 10], "long_window": [30]},
+        },
+    )
+    assert response.status_code == 200, response.json
+    assert response.json["data"]["data_quality_warnings"] == [GAP_WARNING]
+
+
+def test_heatmap_response_carries_the_data_warning(gapped_daily_app):
+    response = gapped_daily_app.test_client().post(
+        "/api/strategies/optimize/heatmap",
+        json={
+            **WINDOW,
+            "strategy": "ma_crossover",
+            "param1_name": "short_window",
+            "param1_min": 5,
+            "param1_max": 10,
+            "param1_step": 5,
+            "param2_name": "long_window",
+            "param2_min": 30,
+            "param2_max": 40,
+            "param2_step": 10,
+        },
+    )
+    assert response.status_code == 200, response.json
+    assert response.json["data"]["data_quality_warnings"] == [GAP_WARNING]

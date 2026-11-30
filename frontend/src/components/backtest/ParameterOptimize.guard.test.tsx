@@ -106,3 +106,47 @@ it("discards an optimization response after the ticker changes", async () => {
   });
   expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
 });
+
+const gapWarning = "Data gap between 2022-01-31 and 2022-03-01 (29 calendar days between bars)";
+const gappedSweepProps = {
+  ticker: "SPY",
+  strategy: "ma_crossover" as const,
+  startDate: "2022-01-03",
+  endDate: "2022-12-30",
+  initialCapital: 100000,
+  onApplyParams: () => {},
+};
+
+it("shows the data warning returned with an optimization", async () => {
+  vi.mocked(api.optimizeParameters).mockResolvedValueOnce({
+    status: "ok",
+    data: {
+      best_params: { short_window: 20, long_window: 100 },
+      best_score: 1,
+      all_results: [],
+      optimization_target: "sharpe_ratio",
+      walk_forward: false,
+      data_quality_warnings: [gapWarning],
+    },
+  });
+  render(<ParameterOptimize {...gappedSweepProps} />);
+  fireEvent.click(screen.getByRole("button", { name: /run optimization/i }));
+  expect(await screen.findByRole("list", { name: "Data warnings" })).toHaveTextContent(gapWarning);
+});
+
+it("shows the data warning returned with a heatmap", async () => {
+  vi.mocked(api.generateHeatmap).mockResolvedValueOnce({
+    status: "ok",
+    data: {
+      param1_name: "short_window",
+      param1_values: [20],
+      param2_name: "long_window",
+      param2_values: [100],
+      heatmap_data: [[1]],
+      data_quality_warnings: [gapWarning],
+    },
+  });
+  render(<ParameterOptimize {...gappedSweepProps} />);
+  fireEvent.click(screen.getByRole("button", { name: /generate heatmap/i }));
+  expect(await screen.findByRole("list", { name: "Data warnings" })).toHaveTextContent(gapWarning);
+});

@@ -31,6 +31,18 @@ const TARGETS: { value: Target; label: string }[] = [
 const MAX_OPTIMIZER_COMBINATIONS = 10_000;
 const GRID_LIMIT_MESSAGE = "Optimization supports up to 10,000 combinations. Narrow the ranges or use larger steps.";
 
+/** Coverage and gap warnings for the bars a sweep ran on (same text as a single run shows). */
+function DataWarnings({ warnings }: { warnings?: string[] }) {
+  if (!warnings?.length) return null;
+  return (
+    <ul className="mb-4 space-y-0.5 text-2xs text-warning" aria-label="Data warnings">
+      {warnings.map((w) => (
+        <li key={w}>{w}</li>
+      ))}
+    </ul>
+  );
+}
+
 /** Convert a finite Number's decimal representation to an integer and a power of ten. */
 function decimalParts(value: number) {
   const [mantissa, scientificExponent = "0"] = String(value).split("e");
@@ -309,7 +321,10 @@ function ParameterSweep({ ticker, strategy, startDate, endDate, initialCapital, 
             </Button>
           </div>
           {heatmap ? (
-            <Heatmap data={heatmap} label={label} />
+            <>
+              <DataWarnings warnings={heatmap.data_quality_warnings} />
+              <Heatmap data={heatmap} label={label} />
+            </>
           ) : (
             <p className="text-[13px] text-muted-foreground">
               Sharpe ratio across every {label(axes[0])} × {label(axes[1])} pair. Other parameters are held at their minimum.
@@ -348,6 +363,7 @@ function BestParameters({ result, keys, label, onApply, onExport }: BestParamete
         </>
       }
     >
+      <DataWarnings warnings={result.data_quality_warnings} />
       <KeyValueList>
         {keys.map((key) => (
           <KeyValue key={key} label={label(key)} value={result.best_params[key]} />
