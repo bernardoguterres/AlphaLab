@@ -222,3 +222,114 @@ def test_backtest_routes_use_bar_timezone(
         download.assert_not_called()
     else:
         download.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("timezone", "start", "end", "first_utc", "next_utc"),
+    [
+        (
+            "America/Sao_Paulo",
+            "2018-11-04",
+            "2018-11-04",
+            "2018-11-04 03:00",
+            "2018-11-05 02:00",
+        ),
+        (
+            "America/Havana",
+            "2024-11-03",
+            "2024-11-03",
+            "2024-11-03 04:00",
+            "2024-11-04 05:00",
+        ),
+        (
+            "America/New_York",
+            "2024-03-09",
+            "2024-03-10",
+            "2024-03-09 05:00",
+            "2024-03-11 04:00",
+        ),
+        (
+            "America/Sao_Paulo",
+            "2018-11-02",
+            "2018-11-03",
+            "2018-11-02 03:00",
+            "2018-11-04 03:00",
+        ),
+        (
+            "America/Havana",
+            "2024-11-01",
+            "2024-11-02",
+            "2024-11-01 04:00",
+            "2024-11-03 04:00",
+        ),
+    ],
+    ids=[
+        "skipped-midnight",
+        "repeated-midnight",
+        "late-bar-on-short-day",
+        "end-before-skipped-midnight",
+        "end-before-repeated-midnight",
+    ],
+)
+def test_backtest_includes_all_bars_on_local_date(
+    monkeypatch, tmp_path, timezone, start, end, first_utc, next_utc
+):
+    expected = pd.date_range(first_utc, next_utc, freq="h", tz="UTC", inclusive="left")
+    # Surround the window with a bar on each neighboring local date.
+    hour = pd.Timedelta(hours=1)
+    dates = pd.date_range(expected[0] - hour, expected[-1] + hour, freq="h")
+    close = pd.Series(range(100, 100 + len(dates)), index=dates.tz_convert(timezone))
+    bars = pd.DataFrame(
+        {
+            "Open": close,
+            "High": close + 1,
+            "Low": close - 1,
+            "Close": close,
+            "Volume": 1000.0,
+        }
+    )
+    monkeypatch.setattr(fetcher.yf, "download", Mock(return_value=bars))
+    monkeypatch.setattr(
+        fetcher.yf, "Ticker", Mock(return_value=Mock(info={"regularMarketPrice": 100}))
+    )
+    app = create_app()
+    app.extensions["fetcher"].cache = CacheManager(tmp_path / "prices")
+
+    response = app.test_client().post(
+        "/api/strategies/backtest",
+        json={
+            "ticker": "SPY",
+            "strategy": "ma_crossover",
+            "start_date": start,
+            "end_date": end,
+            "params": {"short_window": 5, "long_window": 10},
+        },
+    )
+
+    assert response.status_code == 200, response.json
+    actual = [
+        parsedate_to_datetime(bar["date"])
+        for bar in response.json["data"]["equity_curve"]
+    ]
+    assert actual == list(expected)
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        ("2024-11-03 01:00", "2024-11-03 02:00", slice(3, 5)),
+        ("2024-11-03T00:00-05:00", "2024-11-03T00:00-05:00", slice(2, 3)),
+        ("2024-11-03", "2024-11-03T00:00-04:00", slice(1, 2)),
+        ("2024-11-03T00:00-05:00", "2024-11-03", slice(2, 5)),
+    ],
+    ids=["naive-times", "offset-times", "date-start", "date-end"],
+)
+def test_date_filter_preserves_explicit_timestamp_bounds(start, end, expected):
+    dates = pd.date_range("2024-11-03 03:00", periods=5, freq="h", tz="UTC").tz_convert(
+        "America/Havana"
+    )
+    bars = pd.DataFrame({"Close": range(100, 105)}, index=dates)
+
+    result = BacktestEngine._filter_dates(bars, start, end)
+
+    pd.testing.assert_frame_equal(result, bars.iloc[expected])

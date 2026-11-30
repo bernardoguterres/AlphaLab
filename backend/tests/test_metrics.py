@@ -83,6 +83,28 @@ def _make_weekly_equity_curve(
 
 
 class TestPerformanceMetrics:
+    def test_period_returns_follow_local_calendar_and_chronological_close(self):
+        dates = pd.to_datetime(
+            [
+                "2024-11-01 03:15",
+                "2024-11-01 03:45",
+                "2024-11-03 04:45",
+                "2024-11-03 05:15",
+            ],
+            utc=True,
+        ).tz_convert("America/Havana")
+        # The first two bars are in local October. The last two are 00:45
+        # followed by 00:15 on the day the clock rolls back.
+        curve = [
+            {"date": date, "value": value}
+            for date, value in zip(dates, [100, 110, 120, 121])
+        ]
+
+        returns = PerformanceMetrics().calculate_all(curve, [])["returns"]
+
+        assert returns["monthly_returns"] == [10.0, 10.0]
+        assert returns["yearly_returns"] == [21.0]
+
     def test_weekly_bar_cagr_is_not_inflated_by_daily_bar_assumption(self):
         # Regression test: a ~10%/year weekly-bar equity curve must report
         # CAGR in a sane range (roughly 0-30%, allowing for the specific

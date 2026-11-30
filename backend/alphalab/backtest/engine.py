@@ -1,5 +1,6 @@
 """Backtest engine with realistic execution, walk-forward testing, and Monte Carlo."""
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -583,17 +584,26 @@ class BacktestEngine:
     def _filter_dates(
         data: pd.DataFrame, start: str | None, end: str | None
     ) -> pd.DataFrame:
-        """Apply inclusive bounds, interpreting naive dates in the bar timezone."""
+        """Include whole local dates and apply explicit timestamp bounds inclusively."""
         df = data.copy()
-        tz = getattr(df.index, "tz", None)
-        if start:
-            lower = pd.Timestamp(start)
-            if tz is not None and lower.tzinfo is None:
-                lower = lower.tz_localize(tz)
-            df = df[df.index >= lower]
-        if end:
-            upper = pd.Timestamp(end)
-            if tz is not None and upper.tzinfo is None:
-                upper = upper.tz_localize(tz)
-            df = df[df.index <= upper]
+        for bound, is_end in ((start, False), (end, True)):
+            if not bound:
+                continue
+            index = df.index
+            tz = getattr(index, "tz", None)
+            timestamp = pd.Timestamp(bound)
+            date_only = isinstance(bound, str) and re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}", bound
+            )
+            if date_only:
+                # Removing the timezone for comparison keeps both occurrences
+                # of a repeated local time and avoids localizing a midnight.
+                if tz is not None:
+                    index = index.tz_localize(None)
+                if is_end:
+                    df = df[index < timestamp + pd.DateOffset(days=1)]
+                    continue
+            elif tz is not None and timestamp.tzinfo is None:
+                timestamp = timestamp.tz_localize(tz)
+            df = df[index <= timestamp] if is_end else df[index >= timestamp]
         return df
