@@ -1,0 +1,124 @@
+from email.utils import parsedate_to_datetime
+from unittest.mock import Mock
+
+import pandas as pd
+import pytest
+
+from alphalab.api.routes import create_app
+from alphalab.data import fetcher
+from alphalab.data.cache_manager import CacheManager
+
+
+@pytest.mark.parametrize("overrun", [False, True], ids=["in-window", "overrun"])
+@pytest.mark.parametrize("mode", ["grid", "heatmap", "walk_forward"])
+def test_research_uses_inclusive_request_window(monkeypatch, tmp_path, mode, overrun):
+    dates = pd.bdate_range("2024-01-02", periods=211)
+    bars = pd.DataFrame({"Open": 100.0, "Volume": 1000.0}, index=dates)
+    bars["Close"] = [100.0] * 200 + [
+        101,
+        101,
+        97,
+        100,
+        100,
+        100,
+        100,
+        100,
+        106,
+        101,
+        104,
+    ]
+    bars.loc[dates[203], "Open"] = 98.0
+    bars.loc[dates[[200, 208]], "Volume"] = 1200.0
+    bars["High"] = bars[["Open", "Close"]].max(axis=1) + 0.1
+    bars["Low"] = bars[["Open", "Close"]].min(axis=1) - 0.1
+
+    # With 209 in-window bars, adding one bar changes the two fold boundaries.
+    first = 1 if mode == "walk_forward" else 0
+    stop = None if overrun else -1
+    download = Mock(return_value=bars.iloc[first:stop].copy())
+    monkeypatch.setattr(
+        fetcher.yf, "Ticker", Mock(return_value=Mock(info={"regularMarketPrice": 100}))
+    )
+    monkeypatch.setattr(fetcher.yf, "download", download)
+    app = create_app()
+    app.extensions["fetcher"].cache = CacheManager(tmp_path / "prices")
+    client = app.test_client()
+
+    params = {"short_window": 50, "long_window": 200}
+    body = {
+        "ticker": "SPY",
+        "strategy": "ma_crossover",
+        "start_date": dates[first].date().isoformat(),
+        "end_date": "2024-10-21",
+        "interval": "1d",
+        "initial_capital": 10_000,
+        "drawdown_halt_enabled": False,
+        "risk_settings": {
+            "commission_per_trade": 5,
+            "max_position_size_pct": 10,
+            "stop_loss_pct": 20,
+            "take_profit_pct": 50,
+        },
+    }
+
+    # The single backtest seeds the real cache and provides the reference score.
+    single = client.post("/api/strategies/backtest", json={**body, "params": params})
+    assert single.status_code == 200, single.json
+    reference = single.json["data"]
+    last_bar = parsedate_to_datetime(reference["equity_curve"][-1]["date"]).date()
+    assert last_bar.isoformat() == body["end_date"]
+    if mode != "walk_forward":
+        assert reference["final_value"] == 9974.66
+
+    if mode == "heatmap":
+        response = client.post(
+            "/api/strategies/optimize/heatmap",
+            json={
+                **body,
+                "param1_name": "short_window",
+                "param1_min": 50,
+                "param1_max": 50,
+                "param1_step": 1,
+                "param2_name": "long_window",
+                "param2_min": 200,
+                "param2_max": 200,
+                "param2_step": 1,
+            },
+        )
+    else:
+        response = client.post(
+            "/api/strategies/optimize",
+            json={
+                **body,
+                "param_grid": {key: [value] for key, value in params.items()},
+                "optimization_target": "total_return_pct",
+                "walk_forward": mode == "walk_forward",
+                "n_folds": 2,
+            },
+        )
+    assert response.status_code == 200, response.json
+    download.assert_called_once()
+    result = response.json["data"]
+
+    expected_return = (reference["final_value"] / body["initial_capital"] - 1) * 100
+    # The single-backtest response rounds its final value to cents.
+    return_tolerance = 0.005 / body["initial_capital"] * 100
+    if mode == "heatmap":
+        assert result["heatmap_data"] == [
+            [reference["metrics"]["risk"]["sharpe_ratio"]]
+        ]
+    elif mode == "grid":
+        assert result["best_score"] == pytest.approx(
+            expected_return, abs=return_tolerance
+        )
+    else:
+        assert [
+            tuple(
+                pd.Timestamp(fold[key])
+                for key in ("train_end", "test_start", "test_end")
+            )
+            for fold in result["all_results"]
+        ] == [(dates[69], dates[70], dates[138]), (dates[138], dates[139], dates[207])]
+        assert result["final_backtest"]["total_return_pct"] == pytest.approx(
+            expected_return, abs=return_tolerance
+        )
