@@ -3,6 +3,7 @@
 served as a normal result with no warning)."""
 
 import pandas as pd
+import pytest
 
 from alphalab.api.helpers import _coverage_warnings
 
@@ -39,6 +40,95 @@ def test_future_end_and_weekly_slack_are_not_gaps():
     )
     weekly = pd.date_range("2020-01-06", "2024-12-23", freq="W-MON")
     assert _coverage_warnings(weekly, "2020-01-01", "2024-12-31", "1wk") == []
+
+
+@pytest.mark.parametrize(
+    ("dates", "interval"),
+    [
+        (["2023-01-13", "2023-01-17"], "1d"),  # Holiday weekend
+        (["2023-01-06", "2023-01-20"], "1wk"),
+        (["2023-01-01", "2023-02-01"], "1mo"),
+    ],
+)
+def test_ordinary_cadence_does_not_warn(dates, interval):
+    assert _coverage_warnings(pd.DatetimeIndex(dates), *dates, interval) == []
+
+
+@pytest.mark.parametrize(
+    ("dates", "interval"),
+    [
+        (["2023-01-06", "2023-01-27"], "1wk"),
+        (["2023-01-01", "2023-03-01"], "1mo"),
+    ],
+)
+def test_long_interior_gap_uses_cadence_slack(dates, interval):
+    warnings = _coverage_warnings(pd.DatetimeIndex(dates), *dates, interval)
+    assert len(warnings) == 1
+    assert "gap" in warnings[0]
+    assert all(day in warnings[0] for day in dates)
+
+
+def test_interior_gaps_use_sorted_unique_civil_dates_in_requested_window():
+    index = pd.DatetimeIndex(
+        [
+            "2023-02-01 20:00",
+            "2023-01-10 20:00",
+            "2023-01-03 10:00",
+            "2023-01-03 20:00",
+            "2022-12-01 20:00",
+        ],
+        tz="America/New_York",
+    )
+    assert _coverage_warnings(index, "2023-01-03", "2023-01-10") == []
+
+
+@pytest.mark.parametrize("route", ["backtest", "batch-backtest"])
+def test_backtest_response_warns_about_a_long_interior_gap(
+    route, monkeypatch, tmp_path
+):
+    from alphalab.api.routes import create_app
+    from alphalab.data import fetcher
+    from alphalab.data.cache_manager import CacheManager
+
+    dates = _idx("2023-01-02", "2023-03-31")
+    dates = dates[(dates < "2023-02-01") | (dates >= "2023-03-01")]
+    close = pd.Series(range(100, 100 + len(dates)), index=dates)
+    raw = pd.DataFrame(
+        {
+            "Open": close,
+            "High": close + 1,
+            "Low": close - 1,
+            "Close": close,
+            "Volume": 1e6,
+        }
+    )
+
+    class SyntheticTicker:
+        info = {"regularMarketPrice": 100}
+
+    monkeypatch.setattr(fetcher.yf, "Ticker", lambda ticker: SyntheticTicker())
+    monkeypatch.setattr(fetcher.yf, "download", lambda *args, **kwargs: raw.copy())
+    app = create_app()
+    app.extensions["fetcher"].cache = CacheManager(tmp_path / "prices")
+    body = {
+        "strategy": "ma_crossover",
+        "start_date": "2023-01-02",
+        "end_date": "2023-03-31",
+    }
+    if route == "backtest":
+        body.update(ticker="SPY", monte_carlo_runs=0)
+    else:
+        body.update(tickers=["SPY"])
+
+    response = app.test_client().post(f"/api/strategies/{route}", json=body)
+    assert response.status_code == 200, response.json
+    data = response.json["data"]
+    result = data if route == "backtest" else data["results"][0]
+    warnings = result["data_quality_warnings"]
+    assert any(
+        "gap" in warning and "2023-01-31" in warning and "2023-03-01" in warning
+        for warning in warnings
+    ), warnings
 
 
 def test_backtest_response_carries_the_warning(monkeypatch):
