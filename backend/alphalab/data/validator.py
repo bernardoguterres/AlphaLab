@@ -111,6 +111,16 @@ class DataValidator:
         report.completeness = self._compute_completeness(df)
         report.confidence = self._compute_confidence(report)
 
+        # DataFetcher has already resolved provider corrections. Parquet
+        # preserves this count for cache hits; older caches omit the attribute.
+        # Report the cleanup without lowering confidence in the cleaned bars.
+        provider_duplicates = df.attrs.get("provider_duplicates_removed", 0)
+        if provider_duplicates:
+            report.duplicates_removed += provider_duplicates
+            report.warnings.append(
+                f"Removed {provider_duplicates} duplicate timestamps from provider data"
+            )
+
         status = "PASS" if report.is_acceptable else "FAIL"
         logger.info(
             "Validation %s for %s: confidence=%.3f, outliers=%d, imputed=%d",
