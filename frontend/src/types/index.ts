@@ -123,7 +123,8 @@ export interface MonteCarloResult {
 }
 
 export interface BacktestResult {
-  backtest_id: string;
+  /** Compare and older saved results can omit the server's export ID. */
+  backtest_id?: string | null;
   strategy: string;
   ticker?: string;
   initial_capital: number;
@@ -147,6 +148,8 @@ export interface BacktestResult {
   } | null;
   /** Data-quality and coverage warnings for the fetched window (backend). */
   data_quality_warnings?: string[];
+  /** Effective bar interval reported by Compare for this outcome. */
+  interval?: string;
 }
 
 export interface BacktestHistoryItem {
@@ -162,7 +165,7 @@ export interface BacktestHistoryItem {
   research?: {
     startDate: string;
     endDate: string;
-    interval: string;
+    interval?: string;
     riskSettings: RiskSettings;
     qualityScore: number | null;
   };

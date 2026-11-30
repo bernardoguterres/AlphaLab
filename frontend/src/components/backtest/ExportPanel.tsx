@@ -40,13 +40,7 @@ export function ExportPanel({ result, ticker, strategy }: ExportPanelProps) {
           {refusal.reason}
         </Notice>
       ) : (
-        <div className="space-y-3 text-[13px]">
-          <p className="text-muted-foreground">
-            The simulated strategy, parameters and risk settings fit AlphaLive's schema. Exportable is not the same as
-            validated: one in-sample backtest is not evidence of an edge.
-          </p>
-          <ExportButton backtestId={result.backtest_id} strategy={strategy} ticker={ticker} variant="default" />
-        </div>
+        <ExportButton backtestId={result.backtest_id} strategy={strategy} ticker={ticker} variant="default" />
       )}
     </Section>
   );

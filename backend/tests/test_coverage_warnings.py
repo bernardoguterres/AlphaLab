@@ -180,10 +180,12 @@ def test_compare_warnings_follow_each_strategys_bar_interval(monkeypatch, tmp_pa
     assert response.status_code == 200, response.json
     results = response.json["data"]
     for strategy in daily_strategies:
+        assert results[strategy]["interval"] == "1d"
         assert len(results[strategy]["equity_curve"]) == len(daily)
         assert results[strategy]["data_quality_warnings"] == [
             "Data gap between 2022-01-31 and 2022-03-01 (29 calendar days between bars)"
         ]
+    assert results["greenblatt_weekly"]["interval"] == "1wk"
     assert len(results["greenblatt_weekly"]["equity_curve"]) == len(weekly)
     assert results["greenblatt_weekly"]["data_quality_warnings"] == []
 

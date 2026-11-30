@@ -149,9 +149,6 @@ export default function Backtest() {
 
   const saved = currentRun !== null && history.some((h) => h.id === currentRun.id);
   const research = currentRun?.research;
-  const qualityForRun = research
-    ? matchingQuality(quality, { ...research, ticker: currentRun.ticker }) ?? research.qualityScore
-    : null;
   const freshQuality = matchingQuality(quality, { ...config, interval });
 
   return (
@@ -237,7 +234,11 @@ export default function Backtest() {
             </div>
 
             <aside className="space-y-8">
-              <ResearchChecks hasResult={!!currentRun} qualityScore={qualityForRun} riskSettings={research?.riskSettings ?? null} />
+              <ResearchChecks
+                hasResult={!!currentRun}
+                qualityScore={research?.qualityScore ?? null}
+                riskSettings={research?.riskSettings ?? null}
+              />
               <ExportPanel result={currentRun?.result ?? null} ticker={currentRun?.ticker ?? ""} strategy={currentRun?.strategy ?? ""} />
             </aside>
           </div>
