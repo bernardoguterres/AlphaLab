@@ -124,9 +124,30 @@ it("plots sparse comparison and benchmark observations on their actual dates", a
     ["2024-01-10", null, null, null, 103_000],
     ["2024-01-12", null, null, 105_000, null],
   ]);
+  expect(screen.queryByRole("heading", { name: "Data quality warnings" })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Drawdown" }));
   expect(observations()[2]).toEqual(["2024-01-09", 0, -1, null, null]);
+});
+
+it("attributes data quality warnings to the affected completed strategies", async () => {
+  const daily = result([point("2022-01-31", 100_000), point("2022-03-01", 101_000)]);
+  const weekly = result([point("2022-01-31", 100_000), point("2022-02-07", 100_500)], undefined, 52);
+  const warning = "Data gap between 2022-01-31 and 2022-03-01 (29 calendar days between bars)";
+  const gapped = { ...daily, data_quality_warnings: [warning] };
+  const clean = { ...weekly, data_quality_warnings: [] };
+  await runComparison({
+    ma_crossover: gapped,
+    rsi_mean_reversion: gapped,
+    greenblatt_weekly: clean,
+  });
+
+  const section = screen.getByRole("heading", { name: "Data quality warnings" }).closest("section")!;
+  for (const strategy of ["MA Crossover", "RSI Mean Reversion"]) {
+    const row = within(section).getByText(strategy).closest("li")!;
+    expect(within(row).getByText(warning)).toBeInTheDocument();
+  }
+  expect(within(section).queryByText("Greenblatt Weekly")).not.toBeInTheDocument();
 });
 
 it("plots, ranks and saves successful strategies when another run fails", async () => {

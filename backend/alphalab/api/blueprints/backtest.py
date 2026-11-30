@@ -323,7 +323,7 @@ def compare_strategies():
     engine = BacktestEngine()
     metrics_calc = PerformanceMetrics()
     comparison = {}
-    data_by_interval = {}
+    prepared_by_interval = {}
     engine_options = body.engine_options()
 
     for strat_name in body.strategies:
@@ -333,18 +333,19 @@ def compare_strategies():
             continue
 
         interval = _resolve_interval(strat_name, body.interval)
-        if interval not in data_by_interval:
-            featured, _, err = _fetch_and_prepare(
+        if interval not in prepared_by_interval:
+            featured, report, err = _fetch_and_prepare(
                 fetcher, body.ticker, body.start_date, body.end_date, interval
             )
             if err:
                 return err
-            data_by_interval[interval] = featured
+            prepared_by_interval[interval] = featured, report
 
+        featured, report = prepared_by_interval[interval]
         strategy = cls()
         results = engine.run_backtest(
             strategy=strategy,
-            data=data_by_interval[interval],
+            data=featured,
             initial_capital=body.initial_capital,
             start_date=body.start_date,
             end_date=body.end_date,
@@ -370,6 +371,7 @@ def compare_strategies():
         comparison[strat_name] = {
             **results.to_dict(),
             "ticker": body.ticker,
+            "data_quality_warnings": report.warnings,
         }
 
     return jsonify({"status": "ok", "data": comparison})
