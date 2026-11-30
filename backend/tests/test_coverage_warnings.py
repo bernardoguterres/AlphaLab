@@ -131,6 +131,61 @@ def test_backtest_response_warns_about_a_long_interior_gap(
     ), warnings
 
 
+def test_compare_warnings_follow_each_strategys_bar_interval(monkeypatch, tmp_path):
+    from alphalab.api.routes import create_app
+    from alphalab.data import fetcher
+    from alphalab.data.cache_manager import CacheManager
+
+    daily = _idx("2022-01-03", "2022-12-30")
+    daily = daily[(daily < "2022-02-01") | (daily >= "2022-03-01")]
+    weekly = _idx("2022-01-03", "2022-12-26", "W-MON")
+    downloads = []
+
+    def download(*args, interval, **kwargs):
+        downloads.append(interval)
+        dates = {"1d": daily, "1wk": weekly}[interval]
+        close = 100 + pd.Series(range(len(dates)), index=dates) / 10
+        return pd.DataFrame(
+            {
+                "Open": close,
+                "High": close + 1,
+                "Low": close - 1,
+                "Close": close,
+                "Volume": 1e6,
+            }
+        )
+
+    class SyntheticTicker:
+        info = {"regularMarketPrice": 100}
+
+    monkeypatch.setattr(fetcher.yf, "Ticker", lambda ticker: SyntheticTicker())
+    monkeypatch.setattr(fetcher.yf, "download", download)
+    app = create_app()
+    app.extensions["fetcher"].cache = CacheManager(tmp_path / "prices")
+    daily_strategies = ["ma_crossover", "rsi_mean_reversion"]
+
+    response = app.test_client().post(
+        "/api/compare",
+        json={
+            "ticker": "SPY",
+            "start_date": "2022-01-03",
+            "end_date": "2022-12-30",
+            "strategies": [*daily_strategies, "greenblatt_weekly"],
+        },
+    )
+
+    assert downloads == ["1d", "1wk"]
+    assert response.status_code == 200, response.json
+    results = response.json["data"]
+    for strategy in daily_strategies:
+        assert len(results[strategy]["equity_curve"]) == len(daily)
+        assert results[strategy]["data_quality_warnings"] == [
+            "Data gap between 2022-01-31 and 2022-03-01 (29 calendar days between bars)"
+        ]
+    assert len(results["greenblatt_weekly"]["equity_curve"]) == len(weekly)
+    assert results["greenblatt_weekly"]["data_quality_warnings"] == []
+
+
 def test_backtest_response_carries_the_warning(monkeypatch):
     """Through the real endpoint with a stub fetcher returning short data."""
     import numpy as np
