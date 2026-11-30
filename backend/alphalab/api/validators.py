@@ -3,7 +3,34 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+
+_BOOL_ADAPTER = TypeAdapter(bool)
+
+
+def _normalize_bollinger_volume_filter(
+    params: dict | None, info: ValidationInfo
+) -> dict | None:
+    if (
+        info.data.get("strategy") == "bollinger_breakout"
+        and params is not None
+        and "volume_filter" in params
+    ):
+        # Match the export schema's boolean coercion before simulation.
+        try:
+            volume_filter = _BOOL_ADAPTER.validate_python(params["volume_filter"])
+        except ValidationError as exc:
+            raise ValueError("volume_filter must be a valid boolean") from exc
+        return {**params, "volume_filter": volume_filter}
+    return params
 
 
 class FetchDataRequest(BaseModel):
@@ -189,6 +216,8 @@ class BacktestRequest(SimulationSettings):
     monte_carlo_seed: Optional[int] = None
     monte_carlo_block_length: Optional[int] = Field(default=None, ge=1, le=250)
 
+    _normalize_params = field_validator("params")(_normalize_bollinger_volume_filter)
+
     @field_validator("strategy")
     @classmethod
     def validate_strategy(cls, v):
@@ -336,6 +365,8 @@ class BatchBacktestRequest(SimulationSettings):
     end_date: str
     initial_capital: float = 100_000
     params: Optional[dict] = None
+
+    _normalize_params = field_validator("params")(_normalize_bollinger_volume_filter)
 
     @field_validator("tickers")
     @classmethod
