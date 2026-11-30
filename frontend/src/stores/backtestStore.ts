@@ -24,10 +24,10 @@ interface BacktestStore {
   refreshCachedTickers: () => Promise<void>;
   setCurrentRun: (run: BacktestHistoryItem | null) => void;
   setBackendOnline: (online: boolean) => void;
-  addToHistory: (items: BacktestHistoryItem[]) => void;
+  addToHistory: (items: BacktestHistoryItem[]) => boolean;
 }
 
-export const useBacktestStore = create<BacktestStore>((set) => ({
+export const useBacktestStore = create<BacktestStore>((set, get) => ({
   history: loadHistory(),
   cachedTickers: [],
   currentRun: null,
@@ -38,12 +38,16 @@ export const useBacktestStore = create<BacktestStore>((set) => ({
   },
   setCurrentRun: (run) => set({ currentRun: run }),
   setBackendOnline: (online) => set({ isBackendOnline: online }),
-  addToHistory: (items) =>
-    set((state) => {
-      const history = [...items, ...state.history].slice(0, HISTORY_LIMIT);
+  addToHistory: (items) => {
+    const history = [...items, ...get().history].slice(0, HISTORY_LIMIT);
+    try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-      return { history };
-    }),
+    } catch {
+      return false;
+    }
+    set({ history });
+    return true;
+  },
 }));
 
 /** Wraps a finished run with the ticker and strategy that produced it. */

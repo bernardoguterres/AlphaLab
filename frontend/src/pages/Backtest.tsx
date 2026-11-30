@@ -151,6 +151,12 @@ export default function Backtest() {
   const research = currentRun?.research;
   const freshQuality = matchingQuality(quality, { ...config, interval });
 
+  const handleSave = () => {
+    if (currentRun && !addToHistory([currentRun])) {
+      toast.error("Could not save to history. Try again.");
+    }
+  };
+
   return (
     <Page title="Backtest">
       <Tabs defaultValue="single">
@@ -217,7 +223,7 @@ export default function Backtest() {
                   <RunSummary
                     run={currentRun}
                     actions={
-                      <Button variant="outline" size="sm" disabled={saved} onClick={() => addToHistory([currentRun])}>
+                      <Button variant="outline" size="sm" disabled={saved} onClick={handleSave}>
                         {saved ? "Saved to history" : "Save to history"}
                       </Button>
                     }
