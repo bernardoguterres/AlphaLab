@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { HeatmapResponse, ParameterOptimizeResponse, ParameterOptimizeResult, SimulationSettings, StrategyType, WalkForwardResult } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -81,6 +81,38 @@ function invalidStep(ranges: Record<string, Range>, keys = Object.keys(ranges)):
   return keys.find((k) => !(ranges[k]?.step > 0));
 }
 
+function useSweepResult<T>(inputKey: string, failureMessage: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [pending, setPending] = useState(false);
+  const requestId = useRef(0);
+
+  // Retire requests on every committed input change, even if a later edit restores the inputs.
+  useLayoutEffect(() => {
+    setData(null);
+    setPending(false);
+    return () => { requestId.current += 1; };
+  }, [inputKey]);
+
+  const run = async (request: () => Promise<{ data: T }>) => {
+    const id = ++requestId.current;
+    setData(null);
+    setPending(true);
+    let nextData: T | null = null;
+    let failure: string | undefined;
+    try {
+      nextData = (await request()).data;
+    } catch (error) {
+      failure = errorMessage(error, failureMessage);
+    }
+    if (id !== requestId.current) return;
+    setData(nextData);
+    setPending(false);
+    if (failure) toast.error(failure);
+  };
+
+  return { data, pending, run };
+}
+
 interface ParameterOptimizeProps {
   ticker: string;
   strategy: StrategyType;
@@ -103,28 +135,33 @@ function ParameterSweep({ ticker, strategy, startDate, endDate, initialCapital, 
   const [folds, setFolds] = useState(5);
   const [ranges, setRanges] = useState(() => optimizeRanges(strategy));
   const [axes, setAxes] = useState(() => defaultAxes(ranges));
-  const [optimizing, setOptimizing] = useState(false);
-  const [mapping, setMapping] = useState(false);
-  const [result, setResult] = useState<OptimizeData | null>(null);
-  const [heatmap, setHeatmap] = useState<HeatmapResponse["data"] | null>(null);
 
   const keys = Object.keys(ranges);
+  const [x, y] = axes;
+  // Parameters off the two axes are held at the bottom of their range.
+  const fixedParams = Object.fromEntries(keys.filter((k) => k !== x && k !== y).map((k) => [k, ranges[k].min]));
+  const { data: result, pending: optimizing, run: runOptimization } = useSweepResult<OptimizeData>(
+    JSON.stringify([ranges, target, walkForward, folds]), "Optimization failed"
+  );
+  const { data: heatmap, pending: mapping, run: runHeatmap } = useSweepResult<HeatmapResponse["data"]>(
+    JSON.stringify([axes, ranges[x], ranges[y], fixedParams]), "Heatmap failed"
+  );
+
   const label = (key: string) => paramLabel(strategy, key);
   const updateRange = (key: string, field: keyof Range, value: number) =>
     setRanges((r) => ({ ...r, [key]: { ...r[key], [field]: value } }));
 
-  const handleOptimize = async () => {
+  const handleOptimize = () => {
     const bad = invalidStep(ranges);
     if (bad) {
       toast.error(`${label(bad)}: step must be greater than 0`);
       return;
     }
-    setOptimizing(true);
-    try {
+    return runOptimization(() => {
       const param_grid = Object.fromEntries(keys.map((k) => [k, gridValues(ranges[k])]));
       const combinations = Object.values(param_grid).reduce((total, values) => total * values.length, 1);
       if (combinations > MAX_OPTIMIZER_COMBINATIONS) throw new Error(GRID_LIMIT_MESSAGE);
-      const response = await optimizeParameters({
+      return optimizeParameters({
         ticker,
         strategy,
         start_date: startDate,
@@ -136,47 +173,32 @@ function ParameterSweep({ ticker, strategy, startDate, endDate, initialCapital, 
         walk_forward: walkForward,
         n_folds: folds,
       });
-      setResult(response.data);
-    } catch (error) {
-      toast.error(errorMessage(error, "Optimization failed"));
-    } finally {
-      setOptimizing(false);
-    }
+    });
   };
 
-  const handleHeatmap = async () => {
-    const [x, y] = axes;
+  const handleHeatmap = () => {
     const bad = invalidStep(ranges, axes);
     if (bad) {
       toast.error(`${label(bad)}: step must be greater than 0`);
       return;
     }
-    setMapping(true);
-    try {
-      const response = await generateHeatmap({
-        ticker,
-        strategy,
-        start_date: startDate,
-        end_date: endDate,
-        param1_name: x,
-        param1_min: ranges[x].min,
-        param1_max: ranges[x].max,
-        param1_step: ranges[x].step,
-        param2_name: y,
-        param2_min: ranges[y].min,
-        param2_max: ranges[y].max,
-        param2_step: ranges[y].step,
-        // Parameters off the two axes are held at the bottom of their range.
-        fixed_params: Object.fromEntries(keys.filter((k) => k !== x && k !== y).map((k) => [k, ranges[k].min])),
-        initial_capital: initialCapital,
-        ...simulationSettings,
-      });
-      setHeatmap(response.data);
-    } catch (error) {
-      toast.error(errorMessage(error, "Heatmap failed"));
-    } finally {
-      setMapping(false);
-    }
+    return runHeatmap(() => generateHeatmap({
+      ticker,
+      strategy,
+      start_date: startDate,
+      end_date: endDate,
+      param1_name: x,
+      param1_min: ranges[x].min,
+      param1_max: ranges[x].max,
+      param1_step: ranges[x].step,
+      param2_name: y,
+      param2_min: ranges[y].min,
+      param2_max: ranges[y].max,
+      param2_step: ranges[y].step,
+      fixed_params: fixedParams,
+      initial_capital: initialCapital,
+      ...simulationSettings,
+    }));
   };
 
   return (
