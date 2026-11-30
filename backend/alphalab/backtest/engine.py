@@ -583,9 +583,17 @@ class BacktestEngine:
     def _filter_dates(
         data: pd.DataFrame, start: str | None, end: str | None
     ) -> pd.DataFrame:
+        """Apply inclusive bounds, interpreting naive dates in the bar timezone."""
         df = data.copy()
+        tz = getattr(df.index, "tz", None)
         if start:
-            df = df[df.index >= pd.Timestamp(start)]
+            lower = pd.Timestamp(start)
+            if tz is not None and lower.tzinfo is None:
+                lower = lower.tz_localize(tz)
+            df = df[df.index >= lower]
         if end:
-            df = df[df.index <= pd.Timestamp(end)]
+            upper = pd.Timestamp(end)
+            if tz is not None and upper.tzinfo is None:
+                upper = upper.tz_localize(tz)
+            df = df[df.index <= upper]
         return df
