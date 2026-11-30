@@ -76,6 +76,13 @@ export async function compareStrategies(request: CompareRequest): Promise<Compar
   return data;
 }
 
+export class BacktestExportNotFoundError extends Error {
+  constructor() {
+    super("Backtest export not found");
+    this.name = "BacktestExportNotFoundError";
+  }
+}
+
 export async function exportStrategy(backtest_id: string): Promise<Blob> {
   try {
     const response = await api.post(
@@ -85,6 +92,9 @@ export async function exportStrategy(backtest_id: string): Promise<Blob> {
     );
     return response.data;
   } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      throw new BacktestExportNotFoundError();
+    }
     // responseType: "blob" means axios can't auto-parse a JSON error body -
     // error.message ends up as a generic "Request failed with status code
     // 422" instead of the backend's actual message. Read the blob as text

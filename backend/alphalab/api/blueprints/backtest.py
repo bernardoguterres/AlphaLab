@@ -150,7 +150,7 @@ def run_backtest():
     )
     results.metrics = metrics
 
-    result_id = str(uuid.uuid4())[:8]
+    result_id = str(uuid.uuid4())
     results_store[result_id] = {
         "results": results.to_dict(),
         "request": {
@@ -377,6 +377,7 @@ def compare_strategies():
         comparison[strat_name] = {
             **results.to_dict(),
             "ticker": body.ticker,
+            "interval": interval,
             "data_quality_warnings": report.warnings,
         }
 
