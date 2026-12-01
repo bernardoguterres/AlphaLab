@@ -14,23 +14,25 @@ from pydantic import (
 )
 
 _BOOL_ADAPTER = TypeAdapter(bool)
+_STRATEGY_BOOLEAN_PARAM = {
+    "bollinger_breakout": "volume_filter",
+    "rsi_mean_reversion": "use_adx_filter",
+}
 
 
-def _normalize_bollinger_volume_filter(
+def _normalize_strategy_boolean_param(
     params: dict | None, info: ValidationInfo
 ) -> dict | None:
-    if (
-        info.data.get("strategy") == "bollinger_breakout"
-        and params is not None
-        and "volume_filter" in params
-    ):
-        # Match the export schema's boolean coercion before simulation.
-        try:
-            volume_filter = _BOOL_ADAPTER.validate_python(params["volume_filter"])
-        except ValidationError as exc:
-            raise ValueError("volume_filter must be a valid boolean") from exc
-        return {**params, "volume_filter": volume_filter}
-    return params
+    field = _STRATEGY_BOOLEAN_PARAM.get(info.data.get("strategy"))
+    if field is None or params is None or field not in params:
+        return params
+
+    # Match the export schema's boolean coercion before simulation.
+    try:
+        value = _BOOL_ADAPTER.validate_python(params[field])
+    except ValidationError as exc:
+        raise ValueError(f"{field} must be a valid boolean") from exc
+    return {**params, field: value}
 
 
 class FetchDataRequest(BaseModel):
@@ -216,7 +218,7 @@ class BacktestRequest(SimulationSettings):
     monte_carlo_seed: Optional[int] = None
     monte_carlo_block_length: Optional[int] = Field(default=None, ge=1, le=250)
 
-    _normalize_params = field_validator("params")(_normalize_bollinger_volume_filter)
+    _normalize_params = field_validator("params")(_normalize_strategy_boolean_param)
 
     @field_validator("strategy")
     @classmethod
@@ -366,7 +368,7 @@ class BatchBacktestRequest(SimulationSettings):
     initial_capital: float = 100_000
     params: Optional[dict] = None
 
-    _normalize_params = field_validator("params")(_normalize_bollinger_volume_filter)
+    _normalize_params = field_validator("params")(_normalize_strategy_boolean_param)
 
     @field_validator("tickers")
     @classmethod
