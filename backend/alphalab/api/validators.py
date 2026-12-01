@@ -14,10 +14,19 @@ from pydantic import (
 )
 
 _BOOL_ADAPTER = TypeAdapter(bool)
+_RSI_ADX_FILTER = "use_adx_filter"
 _STRATEGY_BOOLEAN_PARAM = {
     "bollinger_breakout": "volume_filter",
-    "rsi_mean_reversion": "use_adx_filter",
+    "rsi_mean_reversion": _RSI_ADX_FILTER,
 }
+
+
+def _coerce_boolean_param(field: str, value: object) -> bool:
+    # Match the export schema's boolean coercion before simulation.
+    try:
+        return _BOOL_ADAPTER.validate_python(value)
+    except ValidationError as exc:
+        raise ValueError(f"{field} must be a valid boolean") from exc
 
 
 def _normalize_strategy_boolean_param(
@@ -27,12 +36,7 @@ def _normalize_strategy_boolean_param(
     if field is None or params is None or field not in params:
         return params
 
-    # Match the export schema's boolean coercion before simulation.
-    try:
-        value = _BOOL_ADAPTER.validate_python(params[field])
-    except ValidationError as exc:
-        raise ValueError(f"{field} must be a valid boolean") from exc
-    return {**params, field: value}
+    return {**params, field: _coerce_boolean_param(field, params[field])}
 
 
 class FetchDataRequest(BaseModel):
@@ -264,6 +268,25 @@ class OptimizeRequest(SimulationSettings):
     walk_forward: bool = False
     n_folds: int = 5
 
+    @field_validator("param_grid")
+    @classmethod
+    def normalize_rsi_adx_grid(cls, grid: dict, info: ValidationInfo) -> dict:
+        if (
+            info.data.get("strategy") != "rsi_mean_reversion"
+            or _RSI_ADX_FILTER not in grid
+        ):
+            return grid
+
+        candidates = grid[_RSI_ADX_FILTER]
+        if not isinstance(candidates, list):
+            raise ValueError(f"{_RSI_ADX_FILTER} must be a list of booleans")
+        return {
+            **grid,
+            _RSI_ADX_FILTER: [
+                _coerce_boolean_param(_RSI_ADX_FILTER, value) for value in candidates
+            ],
+        }
+
     @field_validator("strategy")
     @classmethod
     def validate_strategy(cls, v):
@@ -317,6 +340,22 @@ class HeatmapRequest(SimulationSettings):
     param2_step: float
     fixed_params: Optional[dict] = None
     initial_capital: float = 100_000
+
+    @field_validator("fixed_params")
+    @classmethod
+    def normalize_rsi_adx_fixed_params(
+        cls, params: dict | None, info: ValidationInfo
+    ) -> dict | None:
+        if info.data.get("strategy") != "rsi_mean_reversion":
+            return params
+
+        # Each cell's axis values override the corresponding fixed parameters.
+        if _RSI_ADX_FILTER in (
+            info.data.get("param1_name"),
+            info.data.get("param2_name"),
+        ):
+            return params
+        return _normalize_strategy_boolean_param(params, info)
 
     @field_validator("strategy")
     @classmethod
