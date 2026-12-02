@@ -150,10 +150,10 @@ Contract and cross-engine evidence exist at four levels, which shouldn't be conf
   alias translations, and rejection of `rsi_simple`/`vwap_reversion`. It needs no AlphaLive checkout
   and can't silently skip, but it only catches AlphaLab's own export drift, not whether a future
   AlphaLive version would still accept it, and it doesn't prove signal parity.
-- **Conditional schema-field parity.** `backend/tests/test_schema_contract.py` compares AlphaLab's
-  and AlphaLive's Pydantic field sets when AlphaLive is checked out as a sibling directory. CI
-  attempts that checkout with `continue-on-error: true`, skipping the module (not failing the
-  build) if it's unavailable - so this doesn't run on every CI build.
+- **Required CI schema-field parity.** `backend/tests/test_schema_contract.py` compares AlphaLab's
+  and AlphaLive's Pydantic field sets. CI checks out AlphaLive as a sibling, logs its revision,
+  and runs the contract separately so a missing checkout fails the workflow. An isolated local
+  checkout can still run the rest of the suite without AlphaLive.
 - **Cross-engine signal diagnostics (AlphaLive repo).**
   [`test_signal_parity.py`](https://github.com/bernardoguterres/AlphaLive/blob/main/tests/test_signal_parity.py)
   is a standalone diagnostic script, not pytest/CI-collected.
@@ -230,7 +230,7 @@ python run.py                          # http://127.0.0.1:5050
 
 # Frontend (separate terminal)
 cd frontend
-npm install
+npm ci
 npm run dev                            # http://localhost:8080
 ```
 
@@ -269,15 +269,13 @@ Run from the repository root, using subshells so each command's `cd` doesn't lea
 (cd backend && source venv/bin/activate && pytest tests/ -v)   # backend tests
 (cd frontend && npm run test)                                   # Vitest
 (cd frontend && npm run typecheck)                              # tsc, no emit
-(cd frontend && npm run lint)                                    # ESLint (convention, not CI-enforced)
+(cd frontend && npm run lint)                                    # ESLint
 ```
 
 The offline run on 2026-11-26 passed 677 backend cases and 62 frontend cases with zero skips.
-The walk-forward methodology and export-contract evidence above describe the scope. CI (`.github/workflows/ci.yml`) runs
-`black --check` and
-`pytest`, plus a conditional AlphaLive checkout for the schema-contract test (see
-[export contract and parity evidence](#alphalive-export-contract-and-parity-evidence)); no backend
-lint step or frontend CI lint gate exists today.
+CI (`.github/workflows/ci.yml`) runs Black, the backend suite, and a required AlphaLive schema check.
+The frontend job installs the committed npm lockfile and runs lint, type checking, the Vitest suite,
+and a production build. The offline tests use controlled fixtures for research behavior.
 
 ## Deployment configuration
 
