@@ -256,6 +256,7 @@ class ParameterOptimizer:
 
         fold_results = []
         for fold_idx, (train_data, test_data) in enumerate(folds):
+            fold_label = f"Walk-forward fold {fold_idx + 1} of {len(folds)}"
             train_winner = self._grid_search_best(
                 strategy_class,
                 train_data,
@@ -267,13 +268,11 @@ class ParameterOptimizer:
                 optimization_target,
             )
             if train_winner is None:
-                logger.warning(
-                    "Fold %d: no parameter combination succeeded on train_data",
-                    fold_idx,
+                raise ValueError(
+                    f"{fold_label} failed during training. "
+                    "No parameter combination produced a valid score."
                 )
-                continue
 
-            oos_score = None
             try:
                 strategy = strategy_class(train_winner["params"])
                 test_result = run_backtest(
@@ -286,12 +285,15 @@ class ParameterOptimizer:
                     test_result, metrics_calc, optimization_target
                 )
             except Exception as e:
-                logger.debug(
+                logger.warning(
                     "Fold %d: test evaluation failed for %s: %s",
                     fold_idx,
                     train_winner["params"],
                     e,
                 )
+                raise ValueError(
+                    f"{fold_label} failed during held-out evaluation."
+                ) from e
 
             fold_results.append(
                 {
@@ -308,14 +310,7 @@ class ParameterOptimizer:
                 }
             )
 
-        valid_oos_scores = [
-            f["avg_out_of_sample_score"]
-            for f in fold_results
-            if f["avg_out_of_sample_score"] is not None
-        ]
-        if not valid_oos_scores:
-            raise ValueError("Walk-forward optimization failed for all folds")
-
+        valid_oos_scores = [fold["avg_out_of_sample_score"] for fold in fold_results]
         avg_oos_score = float(np.mean(valid_oos_scores))
 
         # Final params: train-only selection over the ENTIRE dataset - see
@@ -414,11 +409,15 @@ class ParameterOptimizer:
         called only when the target metric requires it.
         """
         if target == "total_return_pct":
-            return backtest_result.total_return_pct
-        metrics = metrics_calc.calculate_all(
-            backtest_result.equity_curve, backtest_result.trades
-        )
-        return self._extract_metric(metrics, backtest_result, target)
+            score = backtest_result.total_return_pct
+        else:
+            metrics = metrics_calc.calculate_all(
+                backtest_result.equity_curve, backtest_result.trades
+            )
+            score = self._extract_metric(metrics, backtest_result, target)
+        if not np.isfinite(score):
+            raise ValueError(f"{target} produced a non-finite score")
+        return score
 
     def generate_heatmap(
         self,
