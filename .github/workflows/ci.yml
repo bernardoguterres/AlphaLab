@@ -15,15 +15,8 @@ jobs:
         with:
           path: AlphaLab
 
-      # Checks out AlphaLive as a sibling directory so test_schema_contract.py
-      # (cross-repo StrategyExportSchema/StrategySchema parity check) actually
-      # runs in CI instead of hitting its own "AlphaLive not found" skip branch.
-      # Uses ALPHA_CROSS_REPO_PAT if set (needed if AlphaLive is private), else
-      # falls back to the default token (works if AlphaLive is public).
-      # continue-on-error so a missing/misscoped secret degrades to a skipped
-      # contract test rather than failing the whole build.
-      - uses: actions/checkout@v4
-        continue-on-error: true
+      - name: Check out AlphaLive for the required export contract
+        uses: actions/checkout@v4
         with:
           repository: bernardoguterres/AlphaLive
           path: AlphaLive
@@ -43,6 +36,37 @@ jobs:
         run: python -m black --check alphalab/ tests/
         working-directory: AlphaLab/backend
 
+      - name: Verify the AlphaLive export contract
+        run: |
+          git -C ../../AlphaLive rev-parse HEAD
+          python -m pytest tests/test_schema_contract.py -q -rs
+        working-directory: AlphaLab/backend
+
       - name: Run tests
         run: pytest tests/ -v --tb=short --cov=alphalab --cov-report=term-missing
         working-directory: AlphaLab/backend
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test research UI
+        run: npm test
+      - name: Build
+        run: npm run build

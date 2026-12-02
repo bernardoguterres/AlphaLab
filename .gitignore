@@ -39,6 +39,7 @@ htmlcov/
 node_modules/
 frontend/dist/
 package-lock.json
+!frontend/package-lock.json
 bun.lockb
 
 # Claude Code
