@@ -114,3 +114,60 @@ def test_ma_crossover_walk_forward_starts_fresh_with_warm_indicators(
     # The held-out cross buys 79 shares at the next open ($125 plus 0.05%
     # slippage) and marks at $150. A cross on the last training bar cannot buy.
     assert fold["avg_out_of_sample_score"] == pytest.approx(expected_return, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    "surge, training_entry, expected_return",
+    [(True, False, 1.79505), (False, False, 0.0), (True, True, 1.79505)],
+    ids=["held-out-breakout", "no-volume-surge", "fresh-position-and-cooldown"],
+)
+def test_momentum_walk_forward_warms_breakout_lookbacks(
+    surge, training_entry, expected_return
+):
+    dates = pd.bdate_range("2024-01-02", periods=60)
+    close = np.array([100.0] * 20 + [110.0] * 2 + [130.0] * 38)
+    if training_entry:
+        close[18:20] = 105.0
+    bars = pd.DataFrame(
+        {
+            "Open": close,
+            "Close": close,
+            "High": close + 0.5,
+            "Low": close - 0.5,
+            "Volume": 1000,
+        },
+        index=dates,
+    )
+    if surge:
+        bars.loc[dates[20], "Volume"] = 3000
+    if training_entry:
+        bars.loc[dates[18], "Volume"] = 3000
+    fetcher = Mock()
+    fetcher.fetch.return_value = {"data": bars}
+    with patch("alphalab.api.routes.DataFetcher", return_value=fetcher):
+        client = create_app().test_client()
+
+    response = client.post(
+        "/api/strategies/optimize",
+        json={
+            "ticker": "SPY",
+            "strategy": "momentum_breakout",
+            "interval": "1d",
+            "start_date": dates[0].date().isoformat(),
+            "end_date": dates[-1].date().isoformat(),
+            "initial_capital": 100_000,
+            "param_grid": {"lookback": [5], "volume_avg_period": [10]},
+            "risk_settings": {"stop_loss_pct": 50.0, "take_profit_pct": 100.0},
+            "drawdown_halt_enabled": False,
+            "optimization_target": "total_return_pct",
+            "walk_forward": True,
+            "n_folds": 2,
+        },
+    )
+
+    assert response.status_code == 200, response.get_json()
+    first, second = response.get_json()["data"]["all_results"]
+    assert pd.Timestamp(first["test_start"]) == dates[20]
+    # 90 shares fill at $110.055 and finish the fold at $130.
+    assert first["avg_out_of_sample_score"] == pytest.approx(expected_return)
+    assert second["avg_out_of_sample_score"] == 0
