@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from alphalab.api.routes import create_app
+from alphalab.backtest.engine import BacktestEngine
 
 
 @pytest.mark.parametrize("training_entry", [False, True], ids=["flat", "training-buy"])
@@ -312,3 +313,63 @@ def test_walk_forward_warms_rsi_for_first_held_out_dip(
     # The dip buys 111 shares at $90.045 and the rebound exits at $109.945.
     assert first["avg_out_of_sample_score"] == pytest.approx(expected)
     assert second["avg_out_of_sample_score"] == 0
+
+
+@pytest.mark.parametrize(
+    "phase, non_finite",
+    [("training", False), ("held-out", False), ("held-out", True)],
+)
+def test_walk_forward_rejects_partial_fold_coverage(phase, non_finite, monkeypatch):
+    dates = pd.bdate_range("2024-01-02", periods=60)
+    close = np.linspace(100, 130, len(dates))
+    bars = pd.DataFrame(
+        {
+            "Open": close,
+            "Close": close,
+            "High": close + 0.5,
+            "Low": close - 0.5,
+            "Volume": 1000,
+        },
+        index=dates,
+    )
+    fetcher = Mock()
+    fetcher.fetch.return_value = {"data": bars}
+    with patch("alphalab.api.routes.DataFetcher", return_value=fetcher):
+        client = create_app().test_client()
+
+    run_backtest = BacktestEngine.run_backtest
+    failed_start = dates[0 if phase == "training" else 20]
+    failures = []
+
+    def fail_one_window(engine, *, data, **kwargs):
+        if len(data) == 20 and data.index[0] == failed_start:
+            failures.append(data.index[0])
+            if non_finite:
+                result = run_backtest(engine, data=data, **kwargs)
+                result.final_value = float("nan")
+                return result
+            raise ValueError("Injected fold failure")
+        return run_backtest(engine, data=data, **kwargs)
+
+    monkeypatch.setattr(BacktestEngine, "run_backtest", fail_one_window)
+    response = client.post(
+        "/api/strategies/optimize",
+        json={
+            "ticker": "SPY",
+            "strategy": "ma_crossover",
+            "interval": "1d",
+            "start_date": dates[0].date().isoformat(),
+            "end_date": dates[-1].date().isoformat(),
+            "param_grid": {"short_window": [2], "long_window": [5]},
+            "optimization_target": "total_return_pct",
+            "walk_forward": True,
+            "n_folds": 2,
+        },
+    )
+
+    assert failures == [failed_start]
+    assert response.status_code == 400, response.get_json()
+    payload = response.get_json()
+    assert "fold 1 of 2" in payload["message"]
+    assert phase in payload["message"]
+    assert "data" not in payload
