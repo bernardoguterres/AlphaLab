@@ -228,3 +228,50 @@ def test_bollinger_walk_forward_uses_prior_confirmation_and_volume(
     # A confirmed signal buys 90 shares at $110.055 and marks at $130.
     assert first["avg_out_of_sample_score"] == pytest.approx(expected)
     assert second["avg_out_of_sample_score"] == 0
+
+
+@pytest.mark.parametrize(
+    "dip, training_entry, expected",
+    [(True, False, 2.2089), (False, False, 0.0), (True, True, 2.2089)],
+    ids=["held-out-dip", "no-dip", "fresh-position"],
+)
+def test_bollinger_rsi_walk_forward_warms_bands_and_rsi(dip, training_entry, expected):
+    dates = pd.bdate_range("2024-01-02", periods=60)
+    close = np.array([100.0] * 22 + [110.0] * 38)
+    if training_entry:
+        close[18:20] = 95.0
+    if dip:
+        close[20] = 90.0
+    bars = pd.DataFrame({"Open": close, "Close": close, "Volume": 1000}, index=dates)
+    if dip:
+        bars.loc[dates[21], "Open"] = 90.0
+    bars["High"] = bars[["Open", "Close"]].max(axis=1) + 0.5
+    bars["Low"] = bars[["Open", "Close"]].min(axis=1) - 0.5
+    fetcher = Mock()
+    fetcher.fetch.return_value = {"data": bars}
+    with patch("alphalab.api.routes.DataFetcher", return_value=fetcher):
+        client = create_app().test_client()
+
+    response = client.post(
+        "/api/strategies/optimize",
+        json={
+            "ticker": "SPY",
+            "strategy": "bollinger_rsi_combo",
+            "interval": "1d",
+            "start_date": dates[0].date().isoformat(),
+            "end_date": dates[-1].date().isoformat(),
+            "initial_capital": 100_000,
+            "param_grid": {"bb_period": [5], "bb_std": [1], "rsi_period": [5]},
+            "risk_settings": {"stop_loss_pct": 50.0, "take_profit_pct": 100.0},
+            "drawdown_halt_enabled": False,
+            "optimization_target": "total_return_pct",
+            "walk_forward": True,
+            "n_folds": 2,
+        },
+    )
+    assert response.status_code == 200, response.get_json()
+    first, second = response.get_json()["data"]["all_results"]
+    assert pd.Timestamp(first["test_start"]) == dates[20]
+    # The dip buys 111 shares at $90.045 and the rebound exits at $109.945.
+    assert first["avg_out_of_sample_score"] == pytest.approx(expected)
+    assert second["avg_out_of_sample_score"] == 0
