@@ -231,11 +231,48 @@ def test_bollinger_walk_forward_uses_prior_confirmation_and_volume(
 
 
 @pytest.mark.parametrize(
+    "strategy, param_grid",
+    [
+        ("bollinger_rsi_combo", {"bb_period": [5], "bb_std": [1], "rsi_period": [5]}),
+        ("rsi_simple", {"overbought": [51]}),
+        (
+            "rsi_mean_reversion",
+            {
+                "rsi_period": [5],
+                "overbought": [51],
+                "use_bb_confirmation": [False],
+                "use_adx_filter": [False],
+            },
+        ),
+        (
+            "vwap_reversion",
+            {
+                "vwap_period": [5],
+                "rsi_period": [5],
+                "deviation_threshold": [1],
+                "cooldown_days": [0],
+            },
+        ),
+        (
+            "trend_adaptive_rsi",
+            {
+                "trend_sma": [10],
+                "rsi_period": [5],
+                "uptrend_sell": [51],
+                "downtrend_sell": [51],
+                "range_sell": [51],
+            },
+        ),
+    ],
+)
+@pytest.mark.parametrize(
     "dip, training_entry, expected",
     [(True, False, 2.2089), (False, False, 0.0), (True, True, 2.2089)],
     ids=["held-out-dip", "no-dip", "fresh-position"],
 )
-def test_bollinger_rsi_walk_forward_warms_bands_and_rsi(dip, training_entry, expected):
+def test_walk_forward_warms_rsi_for_first_held_out_dip(
+    strategy, param_grid, dip, training_entry, expected
+):
     dates = pd.bdate_range("2024-01-02", periods=60)
     close = np.array([100.0] * 22 + [110.0] * 38)
     if training_entry:
@@ -256,12 +293,12 @@ def test_bollinger_rsi_walk_forward_warms_bands_and_rsi(dip, training_entry, exp
         "/api/strategies/optimize",
         json={
             "ticker": "SPY",
-            "strategy": "bollinger_rsi_combo",
+            "strategy": strategy,
             "interval": "1d",
             "start_date": dates[0].date().isoformat(),
             "end_date": dates[-1].date().isoformat(),
             "initial_capital": 100_000,
-            "param_grid": {"bb_period": [5], "bb_std": [1], "rsi_period": [5]},
+            "param_grid": param_grid,
             "risk_settings": {"stop_loss_pct": 50.0, "take_profit_pct": 100.0},
             "drawdown_halt_enabled": False,
             "optimization_target": "total_return_pct",

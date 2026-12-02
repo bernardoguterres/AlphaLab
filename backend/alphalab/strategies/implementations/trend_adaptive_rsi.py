@@ -79,6 +79,18 @@ class TrendAdaptiveRSI(BaseStrategy):
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
         """Generate adaptive signals based on market regime."""
+        return self._generate_signals(data, first_bar=0)
+
+    def generate_signals_with_history(
+        self, data: pd.DataFrame, history: pd.DataFrame
+    ) -> pd.DataFrame:
+        if history.empty:
+            return self.generate_signals(data)
+        return self._generate_signals(
+            pd.concat([history, data]), first_bar=len(history)
+        )
+
+    def _generate_signals(self, data: pd.DataFrame, first_bar: int) -> pd.DataFrame:
         p = self.params
         signals = self._init_signals_frame(data)
 
@@ -88,16 +100,14 @@ class TrendAdaptiveRSI(BaseStrategy):
 
         if sma_col not in data.columns:
             logger.error(f"Missing required column: {sma_col}")
-            return signals
+            return signals.iloc[first_bar:]
 
         sma = data[sma_col]
 
         # State machine
         in_position = False
 
-        for i in range(
-            p["trend_lookback"], len(data)
-        ):  # Need lookback for trend detection
+        for i in range(max(first_bar, p["trend_lookback"]), len(data)):
             if pd.isna(close.iloc[i]) or pd.isna(rsi.iloc[i]) or pd.isna(sma.iloc[i]):
                 continue
 
@@ -150,6 +160,7 @@ class TrendAdaptiveRSI(BaseStrategy):
                     )
                     in_position = True
 
+        signals = signals.iloc[first_bar:]
         total_signals = (signals["signal"] != 0).sum()
         buys = (signals["signal"] == 1).sum()
         sells = (signals["signal"] == -1).sum()
@@ -160,7 +171,7 @@ class TrendAdaptiveRSI(BaseStrategy):
             total_signals,
             buys,
             sells,
-            len(data),
+            len(signals),
         )
 
         return signals

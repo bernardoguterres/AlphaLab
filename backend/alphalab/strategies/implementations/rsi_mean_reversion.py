@@ -133,6 +133,18 @@ class RSIMeanReversion(BaseStrategy):
         return cols
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
+        return self._generate_signals(data, first_bar=0)
+
+    def generate_signals_with_history(
+        self, data: pd.DataFrame, history: pd.DataFrame
+    ) -> pd.DataFrame:
+        if history.empty:
+            return self.generate_signals(data)
+        return self._generate_signals(
+            pd.concat([history, data]), first_bar=len(history)
+        )
+
+    def _generate_signals(self, data: pd.DataFrame, first_bar: int) -> pd.DataFrame:
         p = self.params
         signals = self._init_signals_frame(data)
 
@@ -147,7 +159,7 @@ class RSIMeanReversion(BaseStrategy):
         stop_loss = 0.0
         last_signal_bar = -p["cooldown_days"] - 1
 
-        for i in range(len(data)):
+        for i in range(first_bar, len(data)):
             if pd.isna(rsi.iloc[i]):
                 continue
 
@@ -230,10 +242,11 @@ class RSIMeanReversion(BaseStrategy):
                 stop_loss = entry_price - p["stop_loss_atr_mult"] * atr_val
                 last_signal_bar = i
 
+        signals = signals.iloc[first_bar:]
         logger.info(
             "%s generated %d signals on %d bars",
             self.name,
             (signals["signal"] != 0).sum(),
-            len(data),
+            len(signals),
         )
         return signals
