@@ -377,3 +377,26 @@ def test_parameter_sweeps_exclude_non_finite_candidates(invalid_sharpe, monkeypa
         metrics,
     )
     assert heatmap["heatmap_data"] == [[None, 0.5]]
+
+
+@pytest.mark.parametrize("bars", [29, 30])
+def test_walk_forward_minimum_window(bars):
+    optimizer = ParameterOptimizer()
+
+    def optimize():
+        return optimizer.grid_search(
+            MovingAverageCrossover,
+            _make_synthetic_data(n=bars),
+            {"short_window": [2], "long_window": [5]},
+            100_000,
+            BacktestEngine(),
+            PerformanceMetrics(),
+            walk_forward=True,
+            n_folds=2,
+        )
+
+    if bars == 29:
+        with pytest.raises(ValueError, match="2 folds requires at least 30 bars.*29"):
+            optimize()
+    else:
+        assert optimize()["n_folds"] == 2

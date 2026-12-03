@@ -6,6 +6,7 @@ from itertools import product
 import numpy as np
 import pandas as pd
 
+from .engine import MIN_BACKTEST_BARS
 from ..utils.logger import setup_logger
 
 logger = setup_logger("alphalab.param_optimizer")
@@ -250,6 +251,14 @@ class ParameterOptimizer:
         performance on the full dataset for reference only; it is an
         in-sample figure, not additional out-of-sample validation evidence.
         """
+        required_bars = (n_folds + 1) * MIN_BACKTEST_BARS
+        if len(data) < required_bars:
+            raise ValueError(
+                f"Walk-forward with {n_folds} folds requires at least "
+                f"{required_bars} bars, but the requested window has {len(data)}. "
+                "Choose fewer folds or a longer date range."
+            )
+
         folds = self._create_folds(data, n_folds)
         if not folds:
             raise ValueError("Not enough data to create walk-forward folds")
