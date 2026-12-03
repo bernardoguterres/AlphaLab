@@ -92,7 +92,7 @@ class TestParameterOptimizer:
 
     def test_walk_forward_optimization(self):
         """Test walk-forward validation prevents overfitting."""
-        data = _make_synthetic_data(n=500)
+        data = _make_synthetic_data(n=503)
         optimizer = ParameterOptimizer()
         engine = BacktestEngine()
         metrics_calc = PerformanceMetrics()
@@ -128,6 +128,7 @@ class TestParameterOptimizer:
         # _walk_forward_optimize docstring for why a per-combination table
         # is no longer meaningful once selection is leakage-free.
         assert len(result["all_results"]) == 3
+        assert pd.Timestamp(result["all_results"][-1]["test_end"]) == data.index[-1]
         for fold_result in result["all_results"]:
             assert "fold" in fold_result
             assert "selected_params" in fold_result

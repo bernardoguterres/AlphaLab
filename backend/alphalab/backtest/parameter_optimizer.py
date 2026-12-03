@@ -369,16 +369,19 @@ class ParameterOptimizer:
     ) -> list[tuple[pd.DataFrame, pd.DataFrame]]:
         """Create time-based train/test folds.
 
-        Each fold uses progressively more data for training and tests on the next segment.
+        Each fold uses progressively more data for training and tests on the next
+        segment. The last test segment includes any bars left by floor division.
         """
         n = len(data)
         fold_size = n // (n_folds + 1)  # Leave room for final test segment
+        if fold_size == 0:
+            return []
 
         folds = []
         for i in range(n_folds):
             train_end = fold_size * (i + 1)
             test_start = train_end
-            test_end = train_end + fold_size
+            test_end = n if i == n_folds - 1 else train_end + fold_size
 
             train_data = data.iloc[:train_end]
             test_data = data.iloc[test_start:test_end]
