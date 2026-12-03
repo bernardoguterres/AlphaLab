@@ -333,3 +333,47 @@ class TestParameterOptimizer:
         assert len(result["all_results"]) == 1
         assert result["best_params"]["short_window"] == 50
         assert result["best_params"]["long_window"] == 200
+
+
+@pytest.mark.parametrize("invalid_sharpe", [float("nan"), float("inf")])
+def test_parameter_sweeps_exclude_non_finite_candidates(invalid_sharpe, monkeypatch):
+    optimizer = ParameterOptimizer()
+    engine = BacktestEngine()
+    metrics = PerformanceMetrics()
+    data = _make_synthetic_data(n=40)
+
+    def calculate_all(equity_curve, trades):
+        return {
+            "risk": {"sharpe_ratio": scores.pop(0)},
+            "drawdown": {"max_drawdown_pct": 0.0},
+            "trades": {"total_trades": 0},
+        }
+
+    monkeypatch.setattr(metrics, "calculate_all", calculate_all)
+    scores = [invalid_sharpe, 0.5]
+    grid = optimizer.grid_search(
+        MovingAverageCrossover,
+        data,
+        {"short_window": [2, 3], "long_window": [5]},
+        100_000,
+        engine,
+        metrics,
+    )
+    assert grid["best_params"]["short_window"] == 3
+    assert grid["best_score"] == 0.5
+    assert len(grid["all_results"]) == 1
+
+    scores = [invalid_sharpe, 0.5]
+    heatmap = optimizer.generate_heatmap(
+        MovingAverageCrossover,
+        data,
+        "short_window",
+        [2, 3],
+        "long_window",
+        [5],
+        {},
+        100_000,
+        engine,
+        metrics,
+    )
+    assert heatmap["heatmap_data"] == [[None, 0.5]]
