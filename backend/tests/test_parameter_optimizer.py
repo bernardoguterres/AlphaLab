@@ -400,3 +400,29 @@ def test_walk_forward_minimum_window(bars):
             optimize()
     else:
         assert optimize()["n_folds"] == 2
+
+
+def test_walk_forward_rejects_non_finite_final_metrics(monkeypatch):
+    metrics = PerformanceMetrics()
+    calculate_all = metrics.calculate_all
+
+    def calculate_final_metrics(equity_curve, trades):
+        result = calculate_all(equity_curve, trades)
+        result["risk"]["sharpe_ratio"] = float("nan")
+        return result
+
+    # Return optimization scores its folds without calculating Sharpe.
+    # The invalid metric only appears in the final full-window report.
+    monkeypatch.setattr(metrics, "calculate_all", calculate_final_metrics)
+    with pytest.raises(ValueError, match="Final backtest produced a non-finite metric"):
+        ParameterOptimizer().grid_search(
+            MovingAverageCrossover,
+            _make_synthetic_data(n=60),
+            {"short_window": [2], "long_window": [5]},
+            100_000,
+            BacktestEngine(),
+            metrics,
+            optimization_target="total_return_pct",
+            walk_forward=True,
+            n_folds=2,
+        )

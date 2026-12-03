@@ -349,6 +349,13 @@ class ParameterOptimizer:
         final_metrics = metrics_calc.calculate_all(
             final_result.equity_curve, final_result.trades
         )
+        final_summary = {
+            "total_return_pct": final_result.total_return_pct,
+            "sharpe_ratio": final_metrics["risk"]["sharpe_ratio"],
+            "max_drawdown_pct": final_metrics["drawdown"]["max_drawdown_pct"],
+        }
+        if not all(np.isfinite(value) for value in final_summary.values()):
+            raise ValueError("Final backtest produced a non-finite metric")
 
         return {
             "best_params": best_params,
@@ -358,9 +365,7 @@ class ParameterOptimizer:
             "walk_forward": True,
             "n_folds": len(fold_results),
             "final_backtest": {
-                "total_return_pct": final_result.total_return_pct,
-                "sharpe_ratio": final_metrics["risk"]["sharpe_ratio"],
-                "max_drawdown_pct": final_metrics["drawdown"]["max_drawdown_pct"],
+                **final_summary,
                 # Explicit, machine-readable label (not just a docstring
                 # note) - this is a train-only selection scored on the full
                 # dataset it was chosen from, not an additional out-of-sample
