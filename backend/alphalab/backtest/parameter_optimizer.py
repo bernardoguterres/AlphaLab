@@ -121,16 +121,16 @@ class ParameterOptimizer:
                     metrics, backtest_result, optimization_target
                 )
 
-                results.append(
-                    {
-                        "params": params,
-                        "score": score,
-                        "total_return_pct": backtest_result.total_return_pct,
-                        "sharpe_ratio": metrics["risk"]["sharpe_ratio"],
-                        "max_drawdown_pct": metrics["drawdown"]["max_drawdown_pct"],
-                        "total_trades": metrics["trades"]["total_trades"],
-                    }
-                )
+                scores = {
+                    "score": score,
+                    "total_return_pct": backtest_result.total_return_pct,
+                    "sharpe_ratio": metrics["risk"]["sharpe_ratio"],
+                    "max_drawdown_pct": metrics["drawdown"]["max_drawdown_pct"],
+                    "total_trades": metrics["trades"]["total_trades"],
+                }
+                if not all(np.isfinite(value) for value in scores.values()):
+                    raise ValueError("Candidate produced a non-finite metric")
+                results.append({"params": params, **scores})
 
             except Exception as e:
                 logger.warning("Failed to test params %s: %s", params, e)
@@ -477,6 +477,10 @@ class ParameterOptimizer:
                         result.equity_curve, result.trades
                     )
                     sharpe = metrics["risk"]["sharpe_ratio"]
+                    if not np.isfinite(sharpe):
+                        raise ValueError(
+                            "Heatmap cell produced a non-finite Sharpe ratio"
+                        )
                     row.append(float(sharpe))
 
                 except Exception as e:
