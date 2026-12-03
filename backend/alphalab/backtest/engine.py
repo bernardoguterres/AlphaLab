@@ -18,6 +18,7 @@ logger = setup_logger("alphalab.backtest")
 # to an undocumented "20% of cash" fallback. It is not implemented for a
 # single-ticker backtest (there is nothing to balance risk across).
 SUPPORTED_SIZING = {"equal_weight", "volatility_weighted"}
+MIN_BACKTEST_BARS = 10
 
 
 @dataclass
@@ -144,12 +145,15 @@ class BacktestEngine:
         capital = initial_capital or self.default_capital
         df = self._filter_dates(data, start_date, end_date)
 
-        if len(df) < 10:
+        if len(df) < MIN_BACKTEST_BARS:
             logger.error("Insufficient data for backtest (%d rows)", len(df))
             return BacktestResults(
                 strategy_name=strategy.name,
                 initial_capital=capital,
-                failure_reason=f"Insufficient data: {len(df)} bars available, at least 10 required",
+                failure_reason=(
+                    f"Insufficient data: {len(df)} bars available, "
+                    f"at least {MIN_BACKTEST_BARS} required"
+                ),
             )
 
         if not strategy.backtest_ready_check(df):
