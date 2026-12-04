@@ -53,5 +53,6 @@ test("fetch quality only appears on the matching cached window and interval", as
   const weekly = (await screen.findByText("Weekly")).closest("tr")!;
   fireEvent.click(within(weekly).getByRole("button", { name: "Refresh" }));
   expect(await within(weekly).findByText("75%")).toBeInTheDocument();
+  expect(fetchData).toHaveBeenLastCalledWith(["AAPL"], data.start_date, data.end_date, "1wk", true);
   expect(screen.getAllByText("75%")).toHaveLength(1);
 });

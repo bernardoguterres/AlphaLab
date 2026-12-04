@@ -55,6 +55,33 @@ class TestHealthEndpoint:
 
 
 class TestDataEndpoints:
+    def test_refresh_replaces_cached_data_only_after_success(self, client, tmp_path):
+        from alphalab.data.fetcher import DataFetcher, DataFetchError
+
+        fetcher = DataFetcher(cache_dir=str(tmp_path))
+        fetcher._validated_tickers.add("AAPL")
+        client.application.extensions["fetcher"] = fetcher
+        request = {
+            "tickers": ["AAPL"],
+            "start_date": "2020-01-01",
+            "end_date": "2020-12-31",
+        }
+        with patch.object(fetcher, "_download_with_retry") as download:
+            download.side_effect = [
+                _mock_download(n=60),
+                _mock_download(n=61),
+                DataFetchError("Provider unavailable"),
+            ]
+            refreshed = {**request, "force_refresh": True}
+            for body, expected in [(request, 60), (request, 60), (refreshed, 61)]:
+                response = client.post("/api/data/fetch", json=body)
+                assert response.get_json()["data"]["AAPL"]["records"] == expected
+            failed = client.post("/api/data/fetch", json=refreshed)
+            assert failed.get_json()["errors"][0]["error"] == "Provider unavailable"
+            response = client.post("/api/data/fetch", json=request)
+            assert response.get_json()["data"]["AAPL"]["records"] == 61
+            assert download.call_count == 3
+
     @patch("alphalab.data.fetcher.yf.download")
     @patch("alphalab.data.fetcher.yf.Ticker")
     def test_fetch_data(self, mock_ticker, mock_dl, client):
