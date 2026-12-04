@@ -57,6 +57,8 @@ class DataFetcher:
         start_date: str,
         end_date: str,
         interval: str = "1d",
+        *,
+        force_refresh: bool = False,
     ) -> dict:
         """Fetch stock data with caching, retries, and quality checks.
 
@@ -74,7 +76,11 @@ class DataFetcher:
         )
 
         # Check cache first
-        cached = self.cache.get(ticker, interval, start_date, end_date)
+        cached = (
+            None
+            if force_refresh
+            else self.cache.get(ticker, interval, start_date, end_date)
+        )
         if cached is not None and not cached.empty and len(cached) >= 5:
             logger.info("Returning cached data for %s (%d rows)", ticker, len(cached))
             return self._build_result(
