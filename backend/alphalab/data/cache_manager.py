@@ -88,11 +88,23 @@ class CacheManager:
         key = self._cache_key(ticker, interval, start, end)
         path = self.cache_dir / f"{key}.parquet"
         data.to_parquet(path)
+        first_bar = (
+            data.index.min() if isinstance(data.index, pd.DatetimeIndex) else None
+        )
+        last_bar = (
+            data.index.max() if isinstance(data.index, pd.DatetimeIndex) else None
+        )
         self._meta[key] = {
             "ticker": ticker,
             "interval": interval,
             "start": start,
             "end": end,
+            "actual_start_date": (
+                first_bar.date().isoformat() if pd.notna(first_bar) else None
+            ),
+            "actual_end_date": (
+                last_bar.date().isoformat() if pd.notna(last_bar) else None
+            ),
             "timestamp": time.time(),
             "records": len(data),
         }
@@ -121,6 +133,8 @@ class CacheManager:
                 "interval": v["interval"],
                 "start_date": v["start"],
                 "end_date": v["end"],
+                "actual_start_date": v.get("actual_start_date"),
+                "actual_end_date": v.get("actual_end_date"),
                 "records": v["records"],
                 "last_updated": datetime.fromtimestamp(
                     v["timestamp"], tz=timezone.utc

@@ -226,7 +226,9 @@ function DatasetTable({ items, quality, onRefresh }: DatasetTableProps) {
                   <Td num>{c.ticker}</Td>
                   <Td className="text-muted-foreground">{intervalLabel(c.interval)}</Td>
                   <Td num className="text-muted-foreground">
-                    {formatDate(c.start_date)} – {formatDate(c.end_date)}
+                    {c.actual_start_date && c.actual_end_date
+                      ? `${formatDate(c.actual_start_date)} – ${formatDate(c.actual_end_date)}`
+                      : `Requested ${formatDate(c.start_date)} – ${formatDate(c.end_date)}`}
                   </Td>
                   <Td num align="right">
                     {c.records.toLocaleString()}

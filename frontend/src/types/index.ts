@@ -262,6 +262,8 @@ export interface CachedTicker {
   interval: string;
   start_date: string;
   end_date: string;
+  actual_start_date?: string | null;
+  actual_end_date?: string | null;
   records: number;
   last_updated: string;
 }

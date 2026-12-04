@@ -81,6 +81,13 @@ class TestDataEndpoints:
             response = client.post("/api/data/fetch", json=request)
             assert response.get_json()["data"]["AAPL"]["records"] == 61
             assert download.call_count == 3
+            cached = client.get("/api/data/available").get_json()["data"][0]
+            assert cached["start_date"] == request["start_date"]
+            assert cached["end_date"] == request["end_date"]
+            assert cached["actual_start_date"] == "2020-01-01"
+            assert cached["actual_end_date"] == str(
+                _mock_download(n=61).index[-1].date()
+            )
 
     @patch("alphalab.data.fetcher.yf.download")
     @patch("alphalab.data.fetcher.yf.Ticker")

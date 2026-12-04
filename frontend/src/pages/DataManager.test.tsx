@@ -45,12 +45,14 @@ test("fetch quality only appears on the matching cached window and interval", as
   const data = { ticker: "AAPL", start_date: "2025-01-01", end_date: "2025-12-31", records: 100, last_updated: "2026-11-01" };
   vi.mocked(getAvailableData).mockResolvedValue([
     { ...data, key: "daily", interval: "1d" },
-    { ...data, key: "weekly", interval: "1wk" },
+    { ...data, key: "weekly", interval: "1wk", actual_start_date: "2025-01-03", actual_end_date: "2025-12-26" },
     { ...data, key: "other-window", interval: "1d", start_date: "2024-01-01" },
   ]);
   vi.mocked(fetchData).mockResolvedValue({status: "ok", data: { AAPL: { quality_score: 0.75, records: 100 } }, errors: []});
   render(<DataManager />);
   const weekly = (await screen.findByText("Weekly")).closest("tr")!;
+  expect(within(weekly).getByText("Jan 3, 2025 – Dec 26, 2025")).toBeVisible();
+  expect(screen.getByText(/Requested Jan 1, 2025 – Dec 31, 2025/)).toBeVisible();
   fireEvent.click(within(weekly).getByRole("button", { name: "Refresh" }));
   expect(await within(weekly).findByText("75%")).toBeInTheDocument();
   expect(fetchData).toHaveBeenLastCalledWith(["AAPL"], data.start_date, data.end_date, "1wk", true);
