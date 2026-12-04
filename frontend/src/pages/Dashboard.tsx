@@ -12,7 +12,7 @@ import { Section } from "@/components/ui/section";
 import { useBacktestStore } from "@/stores/backtestStore";
 import { CACHE_EXPIRY_HOURS, cacheSpan, freshness } from "@/utils/cache";
 import { formatDate, formatDateTime, formatNumber, formatPercent, pnlColor } from "@/utils/formatters";
-import { strategyName } from "@/utils/strategies";
+import { exportRefusal, strategyName } from "@/utils/strategies";
 
 const RECENT_RUNS = 8;
 
@@ -103,7 +103,7 @@ export default function Dashboard() {
                         <Button variant="link" size="sm" onClick={() => openRun(run)}>
                           Open
                         </Button>
-                        <ExportButton backtestId={run.result.backtest_id} strategy={run.strategy} ticker={run.ticker} variant="link" label="Export" />
+                        <SavedRunExport run={run} />
                       </Td>
                     </tr>
                   ))}
@@ -145,4 +145,12 @@ function CacheSummary() {
       </KeyValueList>
     </Section>
   );
+}
+
+function SavedRunExport({ run }: { run: BacktestHistoryItem }) {
+  const refusal = exportRefusal(run);
+  if (refusal) {
+    return <span className="text-2xs text-muted-foreground" title={refusal.reason}>{refusal.title}</span>;
+  }
+  return <ExportButton backtestId={run.result.backtest_id} strategy={run.strategy} ticker={run.ticker} variant="link" label="Export" />;
 }

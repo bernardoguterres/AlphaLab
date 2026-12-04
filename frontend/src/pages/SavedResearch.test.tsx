@@ -166,7 +166,7 @@ it.each([true, false])("saves completed comparison provenance with response inte
 
   expect.soft(screen.queryByText(/\$7\.00 commission per side/)).toBeInTheDocument();
   expect.soft(screen.queryByText("Position sizing is capped at 18% per position.")).toBeInTheDocument();
-  const provenance = { startDate: start, endDate: end, riskSettings: risk, qualityScore: null };
+  const provenance = { startDate: start, endDate: end, sizing: "equal_weight", riskSettings: risk, qualityScore: null };
   expect(savedRuns().map(({ strategy, research }) => ({ strategy, research }))).toEqual([
     { strategy: "ma_crossover", research: { ...provenance, ...daily } },
     { strategy: "greenblatt_weekly", research: { ...provenance, ...weekly } },

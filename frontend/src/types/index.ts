@@ -166,6 +166,7 @@ export interface BacktestHistoryItem {
     startDate: string;
     endDate: string;
     interval?: string;
+    sizing?: PositionSizing;
     riskSettings: RiskSettings;
     qualityScore: number | null;
   };
