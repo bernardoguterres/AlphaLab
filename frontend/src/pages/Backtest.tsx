@@ -136,6 +136,7 @@ export default function Backtest() {
           startDate: config.startDate,
           endDate: config.endDate,
           interval,
+          sizing: config.sizing,
           riskSettings: config.risk,
           qualityScore: matchingQuality(quality, { ...config, interval }),
         },
@@ -245,7 +246,7 @@ export default function Backtest() {
                 qualityScore={research?.qualityScore ?? null}
                 riskSettings={research?.riskSettings ?? null}
               />
-              <ExportPanel result={currentRun?.result ?? null} ticker={currentRun?.ticker ?? ""} strategy={currentRun?.strategy ?? ""} />
+              <ExportPanel run={currentRun} />
             </aside>
           </div>
         </TabsContent>

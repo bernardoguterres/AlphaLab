@@ -67,6 +67,18 @@ class BollingerBreakout(BaseStrategy):
         return cols
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
+        return self._generate_signals(data, first_bar=0)
+
+    def generate_signals_with_history(
+        self, data: pd.DataFrame, history: pd.DataFrame
+    ) -> pd.DataFrame:
+        if history.empty:
+            return self.generate_signals(data)
+        return self._generate_signals(
+            pd.concat([history, data]), first_bar=len(history)
+        )
+
+    def _generate_signals(self, data: pd.DataFrame, first_bar: int) -> pd.DataFrame:
         p = self.params
         period = p["bb_period"]
         std_dev = p["bb_std_dev"]
@@ -101,7 +113,9 @@ class BollingerBreakout(BaseStrategy):
 
         in_position = False
         last_signal_bar = -cooldown - 1
-        for i in range(len(data)):
+        # Confirmation can span the boundary. Positions and cooldown start
+        # fresh in the scored window.
+        for i in range(first_bar, len(data)):
             if not in_position:
                 if i - last_signal_bar <= cooldown:
                     continue
@@ -119,10 +133,11 @@ class BollingerBreakout(BaseStrategy):
                 in_position = False
                 last_signal_bar = i
 
+        signals = signals.iloc[first_bar:]
         logger.info(
             "%s generated %d signals on %d bars",
             self.name,
             (signals["signal"] != 0).sum(),
-            len(data),
+            len(signals),
         )
         return signals

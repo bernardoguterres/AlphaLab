@@ -22,7 +22,10 @@ def fetch_data():
 
     for ticker in body.tickers:
         try:
-            res = fetcher.fetch(ticker, body.start_date, body.end_date, body.interval)
+            options = {"force_refresh": True} if body.force_refresh else {}
+            res = fetcher.fetch(
+                ticker, body.start_date, body.end_date, body.interval, **options
+            )
             results[ticker] = {
                 "records": res["metadata"]["records"],
                 "quality_score": res["metadata"]["quality_score"],

@@ -119,7 +119,10 @@ def test_research_uses_inclusive_request_window(monkeypatch, tmp_path, mode, ove
                 for key in ("train_end", "test_start", "test_end")
             )
             for fold in result["all_results"]
-        ] == [(dates[69], dates[70], dates[138]), (dates[138], dates[139], dates[207])]
+        ] == [
+            (dates[69], dates[70], dates[138]),
+            (dates[138], dates[139], pd.Timestamp(body["end_date"])),
+        ]
         assert result["final_backtest"]["total_return_pct"] == pytest.approx(
             expected_return, abs=return_tolerance
         )

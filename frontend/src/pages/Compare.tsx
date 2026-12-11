@@ -113,6 +113,7 @@ export default function Compare() {
         startDate: results.startDate,
         endDate: results.endDate,
         interval: result.interval,
+        sizing: results.settings.sizing,
         riskSettings: results.settings.risk,
         qualityScore: null,
       },

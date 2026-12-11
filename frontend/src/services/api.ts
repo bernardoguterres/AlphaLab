@@ -53,9 +53,13 @@ export async function fetchData(
   tickers: string[],
   start_date: string,
   end_date: string,
-  interval: string = "1d"
+  interval: string = "1d",
+  forceRefresh = false
 ): Promise<FetchDataResponse> {
-  const { data } = await api.post("/data/fetch", { tickers, start_date, end_date, interval });
+  const { data } = await api.post("/data/fetch", {
+    tickers, start_date, end_date, interval,
+    ...(forceRefresh ? { force_refresh: true } : {}),
+  });
   return data;
 }
 

@@ -6,6 +6,7 @@ from itertools import product
 import numpy as np
 import pandas as pd
 
+from .engine import MIN_BACKTEST_BARS
 from ..utils.logger import setup_logger
 
 logger = setup_logger("alphalab.param_optimizer")
@@ -121,16 +122,16 @@ class ParameterOptimizer:
                     metrics, backtest_result, optimization_target
                 )
 
-                results.append(
-                    {
-                        "params": params,
-                        "score": score,
-                        "total_return_pct": backtest_result.total_return_pct,
-                        "sharpe_ratio": metrics["risk"]["sharpe_ratio"],
-                        "max_drawdown_pct": metrics["drawdown"]["max_drawdown_pct"],
-                        "total_trades": metrics["trades"]["total_trades"],
-                    }
-                )
+                scores = {
+                    "score": score,
+                    "total_return_pct": backtest_result.total_return_pct,
+                    "sharpe_ratio": metrics["risk"]["sharpe_ratio"],
+                    "max_drawdown_pct": metrics["drawdown"]["max_drawdown_pct"],
+                    "total_trades": metrics["trades"]["total_trades"],
+                }
+                if not all(np.isfinite(value) for value in scores.values()):
+                    raise ValueError("Candidate produced a non-finite metric")
+                results.append({"params": params, **scores})
 
             except Exception as e:
                 logger.warning("Failed to test params %s: %s", params, e)
@@ -250,12 +251,21 @@ class ParameterOptimizer:
         performance on the full dataset for reference only; it is an
         in-sample figure, not additional out-of-sample validation evidence.
         """
+        required_bars = (n_folds + 1) * MIN_BACKTEST_BARS
+        if len(data) < required_bars:
+            raise ValueError(
+                f"Walk-forward with {n_folds} folds requires at least "
+                f"{required_bars} bars, but the requested window has {len(data)}. "
+                "Choose fewer folds or a longer date range."
+            )
+
         folds = self._create_folds(data, n_folds)
         if not folds:
             raise ValueError("Not enough data to create walk-forward folds")
 
         fold_results = []
         for fold_idx, (train_data, test_data) in enumerate(folds):
+            fold_label = f"Walk-forward fold {fold_idx + 1} of {len(folds)}"
             train_winner = self._grid_search_best(
                 strategy_class,
                 train_data,
@@ -267,13 +277,11 @@ class ParameterOptimizer:
                 optimization_target,
             )
             if train_winner is None:
-                logger.warning(
-                    "Fold %d: no parameter combination succeeded on train_data",
-                    fold_idx,
+                raise ValueError(
+                    f"{fold_label} failed during training. "
+                    "No parameter combination produced a valid score."
                 )
-                continue
 
-            oos_score = None
             try:
                 strategy = strategy_class(train_winner["params"])
                 test_result = run_backtest(
@@ -286,12 +294,15 @@ class ParameterOptimizer:
                     test_result, metrics_calc, optimization_target
                 )
             except Exception as e:
-                logger.debug(
+                logger.warning(
                     "Fold %d: test evaluation failed for %s: %s",
                     fold_idx,
                     train_winner["params"],
                     e,
                 )
+                raise ValueError(
+                    f"{fold_label} failed during held-out evaluation."
+                ) from e
 
             fold_results.append(
                 {
@@ -308,14 +319,7 @@ class ParameterOptimizer:
                 }
             )
 
-        valid_oos_scores = [
-            f["avg_out_of_sample_score"]
-            for f in fold_results
-            if f["avg_out_of_sample_score"] is not None
-        ]
-        if not valid_oos_scores:
-            raise ValueError("Walk-forward optimization failed for all folds")
-
+        valid_oos_scores = [fold["avg_out_of_sample_score"] for fold in fold_results]
         avg_oos_score = float(np.mean(valid_oos_scores))
 
         # Final params: train-only selection over the ENTIRE dataset - see
@@ -345,6 +349,13 @@ class ParameterOptimizer:
         final_metrics = metrics_calc.calculate_all(
             final_result.equity_curve, final_result.trades
         )
+        final_summary = {
+            "total_return_pct": final_result.total_return_pct,
+            "sharpe_ratio": final_metrics["risk"]["sharpe_ratio"],
+            "max_drawdown_pct": final_metrics["drawdown"]["max_drawdown_pct"],
+        }
+        if not all(np.isfinite(value) for value in final_summary.values()):
+            raise ValueError("Final backtest produced a non-finite metric")
 
         return {
             "best_params": best_params,
@@ -354,9 +365,7 @@ class ParameterOptimizer:
             "walk_forward": True,
             "n_folds": len(fold_results),
             "final_backtest": {
-                "total_return_pct": final_result.total_return_pct,
-                "sharpe_ratio": final_metrics["risk"]["sharpe_ratio"],
-                "max_drawdown_pct": final_metrics["drawdown"]["max_drawdown_pct"],
+                **final_summary,
                 # Explicit, machine-readable label (not just a docstring
                 # note) - this is a train-only selection scored on the full
                 # dataset it was chosen from, not an additional out-of-sample
@@ -374,16 +383,19 @@ class ParameterOptimizer:
     ) -> list[tuple[pd.DataFrame, pd.DataFrame]]:
         """Create time-based train/test folds.
 
-        Each fold uses progressively more data for training and tests on the next segment.
+        Each fold uses progressively more data for training and tests on the next
+        segment. The last test segment includes any bars left by floor division.
         """
         n = len(data)
         fold_size = n // (n_folds + 1)  # Leave room for final test segment
+        if fold_size == 0:
+            return []
 
         folds = []
         for i in range(n_folds):
             train_end = fold_size * (i + 1)
             test_start = train_end
-            test_end = train_end + fold_size
+            test_end = n if i == n_folds - 1 else train_end + fold_size
 
             train_data = data.iloc[:train_end]
             test_data = data.iloc[test_start:test_end]
@@ -414,11 +426,15 @@ class ParameterOptimizer:
         called only when the target metric requires it.
         """
         if target == "total_return_pct":
-            return backtest_result.total_return_pct
-        metrics = metrics_calc.calculate_all(
-            backtest_result.equity_curve, backtest_result.trades
-        )
-        return self._extract_metric(metrics, backtest_result, target)
+            score = backtest_result.total_return_pct
+        else:
+            metrics = metrics_calc.calculate_all(
+                backtest_result.equity_curve, backtest_result.trades
+            )
+            score = self._extract_metric(metrics, backtest_result, target)
+        if not np.isfinite(score):
+            raise ValueError(f"{target} produced a non-finite score")
+        return score
 
     def generate_heatmap(
         self,
@@ -475,6 +491,10 @@ class ParameterOptimizer:
                         result.equity_curve, result.trades
                     )
                     sharpe = metrics["risk"]["sharpe_ratio"]
+                    if not np.isfinite(sharpe):
+                        raise ValueError(
+                            "Heatmap cell produced a non-finite Sharpe ratio"
+                        )
                     row.append(float(sharpe))
 
                 except Exception as e:

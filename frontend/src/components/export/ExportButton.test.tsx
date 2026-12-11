@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ExportPanel } from "@/components/backtest/ExportPanel";
 import Dashboard from "@/pages/Dashboard";
 import { useBacktestStore } from "@/stores/backtestStore";
-import type { BacktestHistoryItem } from "@/types";
+import { DEFAULT_RISK_SETTINGS, type BacktestHistoryItem } from "@/types";
 import { downloadBlob } from "@/utils/download";
 
 const { send } = vi.hoisted(() => ({ send: vi.fn<AxiosAdapter>() }));
@@ -54,7 +54,7 @@ function savedRun(ticker: string, backtestId?: string): BacktestHistoryItem {
 }
 
 function panel(run: BacktestHistoryItem) {
-  return <ExportPanel result={run.result} strategy={run.strategy} ticker={run.ticker} />;
+  return <ExportPanel run={run} />;
 }
 
 function exportButton(ticker: string) {
@@ -190,4 +190,37 @@ it("keeps export retryable after a network error and preserves the server's 422 
 
   fireEvent.click(button);
   await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(blob, expect.any(String)));
+});
+
+
+it.each([
+  ["1d", "volatility_weighted", null, /Volatility-weighted sizing/],
+  ["1mo", "equal_weight", null, /Monthly bars/],
+  ["1d", "equal_weight", 10, /Drawdown halt/],
+] as const)("explains export refusal in Backtest and Overview (%s, %s, %s)", (interval, sizing, threshold, message) => {
+  const run = savedRun("SPY", freshId);
+  run.research = {
+    startDate: "2023-01-01",
+    endDate: "2023-12-31",
+    interval,
+    sizing,
+    riskSettings: DEFAULT_RISK_SETTINGS,
+    qualityScore: null,
+  };
+  run.result.drawdown_halt = {
+    threshold_pct: threshold,
+    halted: false,
+    halted_at: null,
+    halted_drawdown_pct: null,
+  };
+
+  const view = render(panel(run));
+  expect(screen.getByText(message)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeInTheDocument();
+
+  useBacktestStore.setState({ history: [run] });
+  view.rerender(<MemoryRouter><Dashboard /></MemoryRouter>);
+  expect(within(screen.getByRole("row", { name: /SPY/ })).getByText(message)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Export/ })).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
 });
