@@ -61,6 +61,18 @@ class VWAPReversion(BaseStrategy):
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
         """Generate mean reversion signals based on VWAP deviation."""
+        return self._generate_signals(data, first_bar=0)
+
+    def generate_signals_with_history(
+        self, data: pd.DataFrame, history: pd.DataFrame
+    ) -> pd.DataFrame:
+        if history.empty:
+            return self.generate_signals(data)
+        return self._generate_signals(
+            pd.concat([history, data]), first_bar=len(history)
+        )
+
+    def _generate_signals(self, data: pd.DataFrame, first_bar: int) -> pd.DataFrame:
         p = self.params
         period = p["vwap_period"]
         deviation = p["deviation_threshold"]
@@ -88,7 +100,7 @@ class VWAPReversion(BaseStrategy):
         in_position = False
         last_signal_idx = -cooldown - 1
 
-        for i in range(period, len(data)):
+        for i in range(max(first_bar, period), len(data)):
             idx = data.index[i]
             close = data["Close"].iloc[i]
             current_vwap = vwap.iloc[i]
@@ -127,4 +139,4 @@ class VWAPReversion(BaseStrategy):
                 in_position = False
                 last_signal_idx = i
 
-        return signals
+        return signals.iloc[first_bar:]

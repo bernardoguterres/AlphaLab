@@ -1,4 +1,5 @@
-import type { StrategyParams, StrategyType } from "@/types";
+import { formatDate } from "@/utils/formatters";
+import type { BacktestHistoryItem, StrategyParams, StrategyType } from "@/types";
 
 /**
  * Single source of truth for everything the UI knows about a strategy: its
@@ -230,4 +231,31 @@ export function strategySpec(id: string): StrategySpec | undefined {
 
 export function strategyName(id: string): string {
   return strategySpec(id)?.name ?? id;
+}
+
+/** Why the server would refuse to export this run, if it would. */
+export function exportRefusal({ result, strategy, research }: Pick<BacktestHistoryItem, "result" | "strategy" | "research">): { title: string; reason: string } | null {
+  const block = strategySpec(strategy)?.exportBlock;
+  if (block) return { title: block.label, reason: block.reason };
+
+  // AlphaLive has no drawdown halt, so only a halt-free run behaves the same live.
+  const halt = result.drawdown_halt;
+  if (halt && halt.threshold_pct !== null) {
+    const triggered = halt.halted && halt.halted_at ? `, triggered ${formatDate(halt.halted_at)}` : "";
+    return {
+      title: "Drawdown halt is not supported by AlphaLive",
+      reason: `This run blocked new entries after a ${halt.threshold_pct}% drawdown${triggered}. Re-run with the halt off to export.`,
+    };
+  }
+  if (research?.sizing === "volatility_weighted") {
+    return { title: "Volatility-weighted sizing is not supported by AlphaLive", reason: "Re-run with Equal weight sizing to export." };
+  }
+  const interval = research?.interval;
+  if (strategy === "greenblatt_weekly" && interval && interval !== "1wk") {
+    return { title: "Greenblatt Weekly requires weekly bars", reason: "Re-run with Weekly bars to export." };
+  }
+  if (interval === "1mo") {
+    return { title: "Monthly bars are not supported by AlphaLive", reason: "Re-run with Daily or Weekly bars to export." };
+  }
+  return null;
 }

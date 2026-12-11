@@ -44,6 +44,7 @@ class FetchDataRequest(BaseModel):
     start_date: str
     end_date: str
     interval: str = "1d"
+    force_refresh: bool = False
 
     @field_validator("tickers")
     @classmethod

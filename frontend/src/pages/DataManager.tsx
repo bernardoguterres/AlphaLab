@@ -45,9 +45,9 @@ export default function DataManager() {
   }, [refreshCachedTickers]);
 
   /** Fetches and caches, reports per-ticker errors, then reloads the listing. */
-  const fetchAndCache = async (tickers: string[], start: string, end: string, interval: string) => {
+  const fetchAndCache = async (tickers: string[], start: string, end: string, interval: string, forceRefresh = false) => {
     try {
-      const response = await fetchData(tickers, start, end, interval);
+      const response = await fetchData(tickers, start, end, interval, forceRefresh);
       const fetched = Object.keys(response.data ?? {});
       if (fetched.length) {
         const updated = Object.fromEntries(
@@ -74,7 +74,7 @@ export default function DataManager() {
     >
       <ApiOfflineNotice />
       <FetchForm onFetch={fetchAndCache} />
-      <DatasetTable items={cachedTickers} quality={quality} onRefresh={(c) => fetchAndCache([c.ticker], c.start_date, c.end_date, c.interval)} />
+      <DatasetTable items={cachedTickers} quality={quality} onRefresh={(c) => fetchAndCache([c.ticker], c.start_date, c.end_date, c.interval, true)} />
       <p className="text-2xs text-muted-foreground">
         Adjusted OHLCV from Yahoo Finance via yfinance. Daily, weekly and monthly bars only; no intraday data. Cached datasets
         expire after {CACHE_EXPIRY_HOURS} hours.
@@ -226,7 +226,9 @@ function DatasetTable({ items, quality, onRefresh }: DatasetTableProps) {
                   <Td num>{c.ticker}</Td>
                   <Td className="text-muted-foreground">{intervalLabel(c.interval)}</Td>
                   <Td num className="text-muted-foreground">
-                    {formatDate(c.start_date)} – {formatDate(c.end_date)}
+                    {c.actual_start_date && c.actual_end_date
+                      ? `${formatDate(c.actual_start_date)} – ${formatDate(c.actual_end_date)}`
+                      : `Requested ${formatDate(c.start_date)} – ${formatDate(c.end_date)}`}
                   </Td>
                   <Td num align="right">
                     {c.records.toLocaleString()}

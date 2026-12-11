@@ -65,6 +65,18 @@ class BollingerRSICombo(BaseStrategy):
         return ["Close", "BB_Lower", "BB_Middle", "BB_Upper", "RSI"]
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
+        return self._generate_signals(data, first_bar=0)
+
+    def generate_signals_with_history(
+        self, data: pd.DataFrame, history: pd.DataFrame
+    ) -> pd.DataFrame:
+        if history.empty:
+            return self.generate_signals(data)
+        return self._generate_signals(
+            pd.concat([history, data]), first_bar=len(history)
+        )
+
+    def _generate_signals(self, data: pd.DataFrame, first_bar: int) -> pd.DataFrame:
         """Generate entry/exit signals.
 
         State machine: Tracks whether we're in a position.
@@ -84,7 +96,7 @@ class BollingerRSICombo(BaseStrategy):
         in_position = False
         entry_price = 0.0
 
-        for i in range(len(data)):
+        for i in range(first_bar, len(data)):
             # Skip if data is NaN
             if any(
                 pd.isna(
@@ -146,6 +158,7 @@ class BollingerRSICombo(BaseStrategy):
                     in_position = True
                     entry_price = close_curr
 
+        signals = signals.iloc[first_bar:]
         total_signals = (signals["signal"] != 0).sum()
         buys = (signals["signal"] == 1).sum()
         sells = (signals["signal"] == -1).sum()
@@ -156,7 +169,7 @@ class BollingerRSICombo(BaseStrategy):
             total_signals,
             buys,
             sells,
-            len(data),
+            len(signals),
         )
 
         return signals

@@ -92,7 +92,7 @@ class TestParameterOptimizer:
 
     def test_walk_forward_optimization(self):
         """Test walk-forward validation prevents overfitting."""
-        data = _make_synthetic_data(n=500)
+        data = _make_synthetic_data(n=503)
         optimizer = ParameterOptimizer()
         engine = BacktestEngine()
         metrics_calc = PerformanceMetrics()
@@ -128,6 +128,7 @@ class TestParameterOptimizer:
         # _walk_forward_optimize docstring for why a per-combination table
         # is no longer meaningful once selection is leakage-free.
         assert len(result["all_results"]) == 3
+        assert pd.Timestamp(result["all_results"][-1]["test_end"]) == data.index[-1]
         for fold_result in result["all_results"]:
             assert "fold" in fold_result
             assert "selected_params" in fold_result
@@ -332,3 +333,96 @@ class TestParameterOptimizer:
         assert len(result["all_results"]) == 1
         assert result["best_params"]["short_window"] == 50
         assert result["best_params"]["long_window"] == 200
+
+
+@pytest.mark.parametrize("invalid_sharpe", [float("nan"), float("inf")])
+def test_parameter_sweeps_exclude_non_finite_candidates(invalid_sharpe, monkeypatch):
+    optimizer = ParameterOptimizer()
+    engine = BacktestEngine()
+    metrics = PerformanceMetrics()
+    data = _make_synthetic_data(n=40)
+
+    def calculate_all(equity_curve, trades):
+        return {
+            "risk": {"sharpe_ratio": scores.pop(0)},
+            "drawdown": {"max_drawdown_pct": 0.0},
+            "trades": {"total_trades": 0},
+        }
+
+    monkeypatch.setattr(metrics, "calculate_all", calculate_all)
+    scores = [invalid_sharpe, 0.5]
+    grid = optimizer.grid_search(
+        MovingAverageCrossover,
+        data,
+        {"short_window": [2, 3], "long_window": [5]},
+        100_000,
+        engine,
+        metrics,
+    )
+    assert grid["best_params"]["short_window"] == 3
+    assert grid["best_score"] == 0.5
+    assert len(grid["all_results"]) == 1
+
+    scores = [invalid_sharpe, 0.5]
+    heatmap = optimizer.generate_heatmap(
+        MovingAverageCrossover,
+        data,
+        "short_window",
+        [2, 3],
+        "long_window",
+        [5],
+        {},
+        100_000,
+        engine,
+        metrics,
+    )
+    assert heatmap["heatmap_data"] == [[None, 0.5]]
+
+
+@pytest.mark.parametrize("bars", [29, 30])
+def test_walk_forward_minimum_window(bars):
+    optimizer = ParameterOptimizer()
+
+    def optimize():
+        return optimizer.grid_search(
+            MovingAverageCrossover,
+            _make_synthetic_data(n=bars),
+            {"short_window": [2], "long_window": [5]},
+            100_000,
+            BacktestEngine(),
+            PerformanceMetrics(),
+            walk_forward=True,
+            n_folds=2,
+        )
+
+    if bars == 29:
+        with pytest.raises(ValueError, match="2 folds requires at least 30 bars.*29"):
+            optimize()
+    else:
+        assert optimize()["n_folds"] == 2
+
+
+def test_walk_forward_rejects_non_finite_final_metrics(monkeypatch):
+    metrics = PerformanceMetrics()
+    calculate_all = metrics.calculate_all
+
+    def calculate_final_metrics(equity_curve, trades):
+        result = calculate_all(equity_curve, trades)
+        result["risk"]["sharpe_ratio"] = float("nan")
+        return result
+
+    # Return optimization scores its folds without calculating Sharpe.
+    # The invalid metric only appears in the final full-window report.
+    monkeypatch.setattr(metrics, "calculate_all", calculate_final_metrics)
+    with pytest.raises(ValueError, match="Final backtest produced a non-finite metric"):
+        ParameterOptimizer().grid_search(
+            MovingAverageCrossover,
+            _make_synthetic_data(n=60),
+            {"short_window": [2], "long_window": [5]},
+            100_000,
+            BacktestEngine(),
+            metrics,
+            optimization_target="total_return_pct",
+            walk_forward=True,
+            n_folds=2,
+        )

@@ -1,46 +1,26 @@
-import type { BacktestResult } from "@/types";
+import type { BacktestHistoryItem } from "@/types";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Notice } from "@/components/ui/notice";
 import { Section } from "@/components/ui/section";
-import { formatDate } from "@/utils/formatters";
-import { strategySpec } from "@/utils/strategies";
-
-/** Why the server would refuse to export this run, if it would. */
-function exportRefusal(result: BacktestResult, strategy: string): { title: string; reason: string } | null {
-  const block = strategySpec(strategy)?.exportBlock;
-  if (block) return { title: block.label, reason: block.reason };
-
-  // AlphaLive has no drawdown halt, so only a halt-free run behaves the same live.
-  const halt = result.drawdown_halt;
-  if (halt && halt.threshold_pct !== null) {
-    const triggered = halt.halted && halt.halted_at ? `, triggered ${formatDate(halt.halted_at)}` : "";
-    return {
-      title: "Drawdown halt is not supported by AlphaLive",
-      reason: `This run blocked new entries after a ${halt.threshold_pct}% drawdown${triggered}. Re-run with the halt off to export.`,
-    };
-  }
-  return null;
-}
+import { exportRefusal } from "@/utils/strategies";
 
 interface ExportPanelProps {
-  result: BacktestResult | null;
-  ticker: string;
-  strategy: string;
+  run: BacktestHistoryItem | null;
 }
 
-export function ExportPanel({ result, ticker, strategy }: ExportPanelProps) {
-  const refusal = result && exportRefusal(result, strategy);
+export function ExportPanel({ run }: ExportPanelProps) {
+  const refusal = run && exportRefusal(run);
 
   return (
     <Section title="AlphaLive export">
-      {!result ? (
+      {!run ? (
         <p className="text-[13px] text-muted-foreground">Run a backtest to check whether it can be exported.</p>
       ) : refusal ? (
         <Notice tone="loss" title={refusal.title}>
           {refusal.reason}
         </Notice>
       ) : (
-        <ExportButton backtestId={result.backtest_id} strategy={strategy} ticker={ticker} variant="default" />
+        <ExportButton backtestId={run.result.backtest_id} strategy={run.strategy} ticker={run.ticker} variant="default" />
       )}
     </Section>
   );
