@@ -104,6 +104,22 @@ def _resolve_strategy_or_400(strategy_name: str):
     return strategy_cls, None
 
 
+def _build_strategy_or_400(strategy_cls, params: dict | None):
+    """Instantiate a strategy, turning invalid parameters into a 400.
+
+    Returns (strategy, None) on success, or (None, error_response).
+    """
+    try:
+        return strategy_cls(params or {}), None
+    except (ValueError, TypeError) as e:
+        return None, (
+            jsonify(
+                {"status": "error", "message": f"Invalid strategy parameters: {e}"}
+            ),
+            400,
+        )
+
+
 backtest_bp = Blueprint("backtest", __name__)
 
 
@@ -114,17 +130,19 @@ def run_backtest():
     body = BacktestRequest(**json_body())
     interval = _resolve_interval(body.strategy, body.interval)
 
+    strategy_cls, err = _resolve_strategy_or_400(body.strategy)
+    if err:
+        return err
+
+    strategy, err = _build_strategy_or_400(strategy_cls, body.params)
+    if err:
+        return err
+
     featured, report, err = _fetch_and_prepare(
         fetcher, body.ticker, body.start_date, body.end_date, interval
     )
     if err:
         return err
-
-    strategy_cls, err = _resolve_strategy_or_400(body.strategy)
-    if err:
-        return err
-
-    strategy = strategy_cls(body.params or {})
 
     engine = BacktestEngine()
     results = engine.run_backtest(
@@ -401,6 +419,10 @@ def batch_backtest():
     metrics_calc = PerformanceMetrics()
 
     strategy_cls, err = _resolve_strategy_or_400(body.strategy)
+    if err:
+        return err
+
+    _, err = _build_strategy_or_400(strategy_cls, body.params)
     if err:
         return err
 
