@@ -213,7 +213,7 @@ class SimulationSettings(BaseModel):
 
 
 MAX_MONTE_CARLO_RUNS = 10_000
-MAX_OPTIMIZE_COMBINATIONS = 1_000
+MAX_OPTIMIZE_COMBINATIONS = 10_000
 
 
 class BacktestRequest(SimulationSettings):
