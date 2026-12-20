@@ -43,7 +43,7 @@ def test_monte_carlo_runs_out_of_range_is_422(client, runs):
         ({"oversold": []}, "oversold must be a non-empty list"),
         ({}, "at least one parameter"),
         (
-            {"oversold": list(range(40)), "overbought": list(range(40))},
+            {"oversold": list(range(101)), "overbought": list(range(101))},
             f"max {MAX_OPTIMIZE_COMBINATIONS}",
         ),
     ],
