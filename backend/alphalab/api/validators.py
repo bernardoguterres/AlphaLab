@@ -212,6 +212,10 @@ class SimulationSettings(BaseModel):
         )
 
 
+MAX_MONTE_CARLO_RUNS = 10_000
+MAX_OPTIMIZE_COMBINATIONS = 10_000
+
+
 class BacktestRequest(SimulationSettings):
     ticker: str
     strategy: str
@@ -219,7 +223,7 @@ class BacktestRequest(SimulationSettings):
     end_date: str
     initial_capital: float = 100_000
     params: Optional[dict] = None
-    monte_carlo_runs: int = 0
+    monte_carlo_runs: int = Field(default=0, ge=0, le=MAX_MONTE_CARLO_RUNS)
     monte_carlo_seed: Optional[int] = None
     monte_carlo_block_length: Optional[int] = Field(default=None, ge=1, le=250)
 
@@ -268,6 +272,23 @@ class OptimizeRequest(SimulationSettings):
     optimization_target: str = "sharpe_ratio"
     walk_forward: bool = False
     n_folds: int = 5
+
+    @field_validator("param_grid")
+    @classmethod
+    def validate_grid_shape(cls, grid: dict) -> dict:
+        if not grid:
+            raise ValueError("param_grid must contain at least one parameter")
+        combinations = 1
+        for name, candidates in grid.items():
+            if not isinstance(candidates, list) or not candidates:
+                raise ValueError(f"{name} must be a non-empty list of values")
+            combinations *= len(candidates)
+        if combinations > MAX_OPTIMIZE_COMBINATIONS:
+            raise ValueError(
+                f"Parameter grid too large ({combinations} combinations, "
+                f"max {MAX_OPTIMIZE_COMBINATIONS}). Use fewer values."
+            )
+        return grid
 
     @field_validator("param_grid")
     @classmethod
