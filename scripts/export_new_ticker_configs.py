@@ -36,7 +36,10 @@ from alphalab.strategies.implementations.moving_average_crossover import (
 )
 from alphalab.strategies.implementations.rsi_mean_reversion import RSIMeanReversion
 
-ALPHALIVE_CONFIGS = SCRIPT_DIR.parent / "AlphaLive" / "configs" / "production"
+_LIVE = SCRIPT_DIR.parent / "AlphaLive"
+if not _LIVE.is_dir() and (SCRIPT_DIR.parent / "alphalive").is_dir():
+    _LIVE = SCRIPT_DIR.parent / "alphalive"
+ALPHALIVE_CONFIGS = _LIVE / "configs" / "production"
 
 
 def _internal_params(strategy_name: str, params: dict) -> dict:
