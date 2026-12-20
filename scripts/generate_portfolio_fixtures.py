@@ -41,13 +41,11 @@ sys.path.insert(0, str(BACKEND))
 
 from alphalab.backtest.portfolio_constructor import PortfolioConstructor
 
-OUT_PATH = (
-    Path(__file__).parent.parent.parent
-    / "AlphaLive"
-    / "tests"
-    / "fixtures"
-    / "expected_portfolio_positions.csv"
-)
+_PARENT = Path(__file__).resolve().parent.parent.parent
+_LIVE = _PARENT / "AlphaLive"
+if not _LIVE.is_dir() and (_PARENT / "alphalive").is_dir():
+    _LIVE = _PARENT / "alphalive"
+OUT_PATH = _LIVE / "tests" / "fixtures" / "expected_portfolio_positions.csv"
 
 TOP_N = 4
 PORTFOLIO_VALUE = 100_000.0

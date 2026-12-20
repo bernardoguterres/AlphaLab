@@ -29,7 +29,10 @@ import pandas as pd
 from alphalab.data.processor import FeatureEngineer
 from alphalab.strategies.implementations.greenblatt_weekly import GreenblattWeekly
 
-FIXTURES_DIR = SCRIPT_DIR.parent / "AlphaLive" / "tests" / "fixtures"
+_LIVE = SCRIPT_DIR.parent / "AlphaLive"
+if not _LIVE.is_dir() and (SCRIPT_DIR.parent / "alphalive").is_dir():
+    _LIVE = SCRIPT_DIR.parent / "alphalive"
+FIXTURES_DIR = _LIVE / "tests" / "fixtures"
 
 TICKER = "AAPL"
 START = "2015-01-01"

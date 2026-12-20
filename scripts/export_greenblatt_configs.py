@@ -37,7 +37,10 @@ from alphalab.backtest.engine import BacktestEngine
 from alphalab.backtest.metrics import PerformanceMetrics
 from alphalab.strategies.implementations.greenblatt_weekly import GreenblattWeekly
 
-ALPHALIVE_CONFIGS = SCRIPT_DIR.parent / "AlphaLive" / "configs" / "production"
+_LIVE = SCRIPT_DIR.parent / "AlphaLive"
+if not _LIVE.is_dir() and (SCRIPT_DIR.parent / "alphalive").is_dir():
+    _LIVE = SCRIPT_DIR.parent / "alphalive"
+ALPHALIVE_CONFIGS = _LIVE / "configs" / "production"
 BACKTEST_START = "2015-01-01"
 BACKTEST_END = "2025-12-31"
 INITIAL_CAPITAL = 100_000.0

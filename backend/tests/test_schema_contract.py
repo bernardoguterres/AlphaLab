@@ -25,6 +25,8 @@ from pathlib import Path
 import pytest
 
 _ALPHALIVE_ROOT = Path(__file__).resolve().parents[3] / "AlphaLive"
+if not _ALPHALIVE_ROOT.is_dir() and _ALPHALIVE_ROOT.with_name("alphalive").is_dir():
+    _ALPHALIVE_ROOT = _ALPHALIVE_ROOT.with_name("alphalive")
 
 if not _ALPHALIVE_ROOT.is_dir():
     pytest.skip(
