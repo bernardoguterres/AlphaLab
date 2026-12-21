@@ -155,13 +155,13 @@ Contract and cross-engine evidence exist at four levels, which shouldn't be conf
   and runs the contract separately so a missing checkout fails the workflow. An isolated local
   checkout can still run the rest of the suite without AlphaLive.
 - **Cross-engine signal diagnostics (AlphaLive repo).**
-  [`test_signal_parity.py`](https://github.com/bernardoguterres/AlphaLive/blob/main/tests/test_signal_parity.py)
+  [`test_signal_parity.py`](https://github.com/bernardoguterres/alphalive/blob/main/tests/test_signal_parity.py)
   is a standalone diagnostic script, not pytest/CI-collected.
-  [`test_multi_ticker_parity.py`](https://github.com/bernardoguterres/AlphaLive/blob/main/tests/test_multi_ticker_parity.py)
+  [`test_multi_ticker_parity.py`](https://github.com/bernardoguterres/alphalive/blob/main/tests/test_multi_ticker_parity.py)
   is pytest-collected and requires nonzero decision coverage and zero decision mismatches
   against AlphaLab-generated fixtures for seven strategies on SPY/MSFT. The live-only bear-market
   entry filter is disabled, and fills are not compared. There is no current `xfail` in that test.
-  [`test_schema_contract.py`](https://github.com/bernardoguterres/AlphaLive/blob/main/tests/test_schema_contract.py)
+  [`test_schema_contract.py`](https://github.com/bernardoguterres/alphalive/blob/main/tests/test_schema_contract.py)
   mirrors the check above from AlphaLive's own suite.
 
 These checks provide useful compatibility evidence, not a measured repository-wide parity

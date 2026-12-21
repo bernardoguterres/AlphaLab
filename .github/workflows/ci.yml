@@ -18,7 +18,7 @@ jobs:
       - name: Check out AlphaLive for the required export contract
         uses: actions/checkout@v4
         with:
-          repository: bernardoguterres/AlphaLive
+          repository: bernardoguterres/alphalive
           path: AlphaLive
           token: ${{ secrets.ALPHA_CROSS_REPO_PAT || github.token }}
 
