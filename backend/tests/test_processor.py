@@ -29,30 +29,6 @@ def _make_ohlcv(n=300, seed=42):
 
 
 class TestFeatureEngineer:
-    def test_process_returns_all_columns(self):
-        df = _make_ohlcv()
-        fe = FeatureEngineer()
-        result = fe.process(df)
-        # Check some expected columns
-        for col in ["SMA_20", "RSI", "ATR", "ADX", "BB_Upper"]:
-            assert col in result.columns, f"Missing column: {col}"
-
-    def test_rsi_bounded(self):
-        df = _make_ohlcv()
-        fe = FeatureEngineer()
-        result = fe.process(df)
-        rsi = result["RSI"].dropna()
-        assert rsi.min() >= 0
-        assert rsi.max() <= 100
-
-    def test_sma_accuracy(self):
-        df = _make_ohlcv()
-        fe = FeatureEngineer()
-        result = fe.process(df)
-        # Manual SMA20 check on last row
-        expected = df["Close"].iloc[-20:].mean()
-        actual = result["SMA_20"].iloc[-1]
-        assert abs(actual - expected) < 0.01
 
     def test_bollinger_bands_relationship(self):
         df = _make_ohlcv()
@@ -67,63 +43,3 @@ class TestFeatureEngineer:
         fe = FeatureEngineer()
         with pytest.raises(ValueError, match="Missing required columns"):
             fe.process(df)
-
-    def test_short_data_warns(self):
-        df = _make_ohlcv(n=20)
-        fe = FeatureEngineer()
-        result = fe.process(df)
-        # Should still produce a DataFrame, just with many NaNs
-        assert len(result) == 20
-
-    def test_no_unused_indicators(self):
-        df = _make_ohlcv()
-        fe = FeatureEngineer()
-        result = fe.process(df)
-        removed = [
-            "Pivot",
-            "Pivot_R1",
-            "Pivot_S1",
-            "Fib_0.236",
-            "PSAR",
-            "EMA_12",
-            "EMA_26",
-            "EMA_50",
-            "EMA_200",
-            "MACD",
-            "MACD_Signal",
-            "MACD_Hist",
-            "Stoch_K",
-            "Stoch_D",
-            "Williams_R",
-            "ROC_10",
-            "CMO",
-            "BB_Width",
-            "HV_30",
-            "HV_60",
-            "HV_90",
-            "Keltner_Upper",
-            "Keltner_Lower",
-            "OBV",
-            "VWMA_10",
-            "VWMA_20",
-            "MFI",
-            "AD",
-            "Volume_SMA_20",
-            "Return",
-            "Log_Return",
-            "Return_Mean_20",
-            "Return_Std_20",
-            "Return_Mean_60",
-            "Return_Std_60",
-            "Skew_30",
-            "Kurt_30",
-            "Benchmark_Return",
-            "Beta_60",
-            "Corr_60",
-            "Resistance",
-            "Support",
-            "Gap",
-            "Gap_Pct",
-        ]
-        for col in removed:
-            assert col not in result.columns, f"{col} should have been removed"

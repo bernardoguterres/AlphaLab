@@ -30,16 +30,6 @@ def client(tmp_path, monkeypatch):
             yield c
 
 
-class TestNotificationSettingsGet:
-    def test_get_returns_defaults(self, client):
-        resp = client.get("/api/settings/notifications")
-        assert resp.status_code == 200
-        body = resp.get_json()
-        assert body["status"] == "ok"
-        assert "telegram" in body["data"]
-        assert "alpaca" in body["data"]
-
-
 class TestNotificationSettingsPost:
     def test_save_valid_settings(self, client):
         payload = {

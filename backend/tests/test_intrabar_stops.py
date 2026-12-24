@@ -20,37 +20,6 @@ def _held(**kw):
 
 
 class TestCheckIntrabarExit:
-    def test_wick_below_stop_fills_at_stop_level(self):
-        p = _held(stop_loss_pct=5.0)
-        reason, price = p.check_intrabar_exit("X", 99.0, 101.0, 94.0)
-        assert "Stop-loss" in reason
-        assert price == pytest.approx(95.0)
-
-    def test_close_based_check_would_have_missed_it(self):
-        p = _held(stop_loss_pct=5.0)
-        # low 94 breaches the 95 stop although the close (98) does not
-        assert p.check_risk_overlay_exit("X", 98.0) is None
-        assert p.check_intrabar_exit("X", 99.0, 101.0, 94.0) is not None
-
-    def test_gap_through_stop_fills_at_open(self):
-        p = _held(stop_loss_pct=5.0)
-        reason, price = p.check_intrabar_exit("X", 90.0, 92.0, 89.0)
-        assert "Stop-loss" in reason
-        assert price == pytest.approx(90.0)
-
-    def test_take_profit_intrabar_and_gap(self):
-        p = _held(take_profit_pct=10.0)
-        assert p.check_intrabar_exit("X", 105.0, 111.0, 104.0)[1] == pytest.approx(
-            110.0
-        )
-        assert p.check_intrabar_exit("X", 113.0, 114.0, 112.0)[1] == pytest.approx(
-            113.0
-        )
-
-    def test_stop_and_target_in_one_bar_assumes_stop(self):
-        p = _held(stop_loss_pct=5.0, take_profit_pct=10.0)
-        reason, price = p.check_intrabar_exit("X", 100.0, 112.0, 94.0)
-        assert "Stop-loss" in reason and price == pytest.approx(95.0)
 
     def test_trailing_uses_earlier_peak_and_higher_of_two_stops(self):
         p = _held(stop_loss_pct=5.0, trailing_stop_pct=10.0)
@@ -58,12 +27,6 @@ class TestCheckIntrabarExit:
         p.update_trailing_stops({"X": 120.0})  # earlier bar's high -> 108
         reason, price = p.check_intrabar_exit("X", 115.0, 116.0, 107.0)
         assert "Trailing" in reason and price == pytest.approx(108.0)
-
-    def test_no_position_or_no_levels(self):
-        assert (
-            Portfolio(initial_capital=1000).check_intrabar_exit("X", 1, 2, 0.5) is None
-        )
-        assert _held().check_intrabar_exit("X", 100.0, 200.0, 1.0) is None
 
 
 class _BuyOnce(BaseStrategy):

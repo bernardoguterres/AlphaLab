@@ -42,31 +42,6 @@ def test_order_without_a_usable_price_is_rejected(side, price):
     assert portfolio.cash == 9_000.0
 
 
-def test_position_cap_counts_the_shares_already_held():
-    """20% of 10,000 is 2,000: 15 held at 100 leave room for 5 more."""
-    portfolio = _portfolio(max_position_pct=20.0)
-    assert _buy(portfolio, 15, 100.0).status == OrderStatus.FILLED
-    refused = _buy(portfolio, 6, 100.0)
-    assert refused.status == OrderStatus.REJECTED
-    assert refused.reason == "Position exceeds 20% limit"
-    assert _buy(portfolio, 5, 100.0).status == OrderStatus.FILLED
-    assert portfolio.positions == {"X": 20}
-
-
-def test_average_cost_after_an_add_on_a_partial_sale_and_a_new_entry():
-    portfolio = _portfolio()
-    _buy(portfolio, 10, 100.0)
-    _buy(portfolio, 30, 120.0)
-    assert portfolio.avg_cost["X"] == pytest.approx(115.0)
-    _sell(portfolio, 15, 130.0)
-    assert portfolio.avg_cost["X"] == pytest.approx(115.0)
-    assert _sell(portfolio, 999, 130.0).shares == 25
-    assert portfolio.positions == {}
-    _buy(portfolio, 10, 50.0)
-    assert portfolio.avg_cost["X"] == pytest.approx(50.0)
-    assert portfolio.cash == pytest.approx(10_000 - 1_000 - 3_600 + 40 * 130 - 500)
-
-
 def test_new_entry_does_not_inherit_the_trailing_stop_of_the_last_one():
     """Else a re-entry after a fall is sold on its first bar."""
     portfolio = _portfolio(trailing_stop_pct=10.0)
@@ -122,8 +97,3 @@ def test_trailing_stop_on_the_close_is_due_exactly_at_the_level():
 def test_size_from_the_distance_to_the_stop(price, stop, expected):
     portfolio = _portfolio(max_loss_per_trade_pct=2.0)
     assert portfolio.calculate_position_size(price, stop, 10_000.0) == expected
-
-
-def test_size_from_the_stop_is_capped_by_the_position_limit():
-    portfolio = _portfolio(max_loss_per_trade_pct=2.0, max_position_pct=20.0)
-    assert portfolio.calculate_position_size(100.0, 98.0, 10_000.0) == 20

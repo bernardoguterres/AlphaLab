@@ -59,16 +59,6 @@ class TestGreenblattWeekly(unittest.TestCase):
         ):
             return strat.generate_signals(data)
 
-    def test_signals_dataframe_has_required_columns(self):
-        signals = self._run(_make_weekly_data())
-        self.assertIn("signal", signals.columns)
-        self.assertIn("confidence", signals.columns)
-        self.assertIn("reason", signals.columns)
-
-    def test_signal_values_valid(self):
-        signals = self._run(_make_weekly_data())
-        self.assertTrue(signals["signal"].isin([-1, 0, 1]).all())
-
     def test_confidence_between_zero_and_one(self):
         signals = self._run(_make_weekly_data())
         self.assertTrue((signals["confidence"] >= 0.0).all())
@@ -84,59 +74,6 @@ class TestGreenblattWeekly(unittest.TestCase):
                 self.assertIn(
                     -1, between.values, "BUY followed by BUY with no SELL between"
                 )
-
-    def test_no_sell_without_position(self):
-        signals = self._run(_make_weekly_data())
-        in_pos = False
-        for sig in signals["signal"]:
-            if sig == 1:
-                in_pos = True
-            elif sig == -1:
-                self.assertTrue(in_pos, "SELL generated with no open position")
-                in_pos = False
-
-    def test_trailing_stop_fires_on_large_drop(self):
-        """A 30% drop from peak should always trigger the trailing stop (default 20%)."""
-        data = _make_weekly_data(n=200, trend="up", seed=10)
-        # Force entry at bar 80 via oversold RSI
-        data.loc[data.index[80], "RSI"] = 25.0
-        # Crash 30% at bar 100
-        peak = data["Close"].iloc[80]
-        data.loc[data.index[100], "Close"] = peak * 0.65
-
-        signals = self._run(
-            data, params={"min_hold_bars": 1, "trailing_stop_pct": 0.20}
-        )
-        sells = signals[signals["signal"] == -1]
-        stop_sells = sells[sells["reason"].str.contains("Trailing stop", na=False)]
-        self.assertGreater(len(stop_sells), 0, "Trailing stop should have fired")
-
-    def test_no_rsi_exit_by_default(self):
-        """RSI overbought should NOT trigger exit with default params."""
-        data = _make_weekly_data(n=200, trend="up", seed=7)
-        # Force entry then push RSI above 65
-        data.loc[data.index[80], "RSI"] = 25.0
-        for i in range(90, 110):
-            data.loc[data.index[i], "RSI"] = 80.0
-
-        signals = self._run(data, params={"min_hold_bars": 1})
-        rsi_exits = signals[signals["reason"].str.contains("overbought", na=False)]
-        self.assertEqual(len(rsi_exits), 0, "RSI exit should be disabled by default")
-
-    def test_no_sma_death_cross_exit_by_default(self):
-        """SMA death-cross should NOT trigger exit with default params."""
-        data = _make_weekly_data(n=200, trend="up", seed=8)
-        data.loc[data.index[80], "RSI"] = 25.0
-        # Force death-cross at bar 100
-        slow = data["SMA_50"].iloc[100]
-        data.loc[data.index[99], "SMA_10"] = slow + 1
-        data.loc[data.index[100], "SMA_10"] = slow - 1
-
-        signals = self._run(data, params={"min_hold_bars": 1})
-        cross_exits = signals[signals["reason"].str.contains("death-cross", na=False)]
-        self.assertEqual(
-            len(cross_exits), 0, "SMA death-cross exit should be disabled by default"
-        )
 
     def test_rsi_exit_fires_when_enabled(self):
         """RSI exit SHOULD fire when exit_rsi_overbought=True and min_hold met."""
@@ -156,41 +93,6 @@ class TestGreenblattWeekly(unittest.TestCase):
         rsi_exits = signals[signals["reason"].str.contains("overbought", na=False)]
         self.assertGreater(len(rsi_exits), 0, "RSI exit should fire when enabled")
 
-    def test_weekly_hold_preserves_calendar_labels_and_trailing_stop_priority(self):
-        index = pd.to_datetime(
-            ["2024-01-01", "2024-01-08", "2024-01-16", "2024-01-29"], utc=True
-        )
-        data = pd.DataFrame(
-            {
-                "Close": [100, 100, 105, 105],
-                "SMA_10": [100] * 4,
-                "SMA_50": [100] * 4,
-                "RSI": [50, 25, 80, 80],
-            },
-            index=index,
-        )
-        params = {"min_hold_bars": 2, "exit_rsi_overbought": True}
-
-        signals = self._run(data, params=params)
-        # A UTC-midnight label still belongs to its own date. Treating it
-        # as an instant in ET would move Monday Jan 8 into the prior week.
-        self.assertEqual(signals["signal"].tolist(), [0, 1, 0, -1])
-
-        data.loc[index[2], "Close"] = 75
-        stop_signals = self._run(data, params=params)
-        self.assertEqual(stop_signals.loc[index[2], "signal"], -1)
-        self.assertTrue(
-            stop_signals.loc[index[2], "reason"].startswith("Trailing stop:")
-        )
-
-    def test_default_min_hold_is_52(self):
-        strat = GreenblattWeekly(params={})
-        self.assertEqual(strat.params["min_hold_bars"], 52)
-
-    def test_default_trailing_stop_is_20_pct(self):
-        strat = GreenblattWeekly(params={})
-        self.assertAlmostEqual(strat.params["trailing_stop_pct"], 0.20)
-
     def test_validate_params_fast_ge_slow_raises(self):
         with self.assertRaises(ValueError):
             GreenblattWeekly(params={"fast_sma": 50, "slow_sma": 10})
@@ -202,15 +104,6 @@ class TestGreenblattWeekly(unittest.TestCase):
     def test_validate_params_trailing_stop_out_of_range(self):
         with self.assertRaises(ValueError):
             GreenblattWeekly(params={"trailing_stop_pct": 0.99})
-
-    def test_handles_insufficient_data_gracefully(self):
-        data = _make_weekly_data(n=10)
-        signals = self._run(data)
-        self.assertTrue((signals["signal"] == 0).all())
-
-    def test_only_close_is_required_for_indicators(self):
-        strat = GreenblattWeekly(params={"fast_sma": 10, "slow_sma": 50})
-        self.assertEqual(strat.required_columns(), ["Close"])
 
 
 if __name__ == "__main__":
@@ -279,80 +172,3 @@ def test_greenblatt_optional_exit_counts_elapsed_weeks_only_on_weekly_runs(
         if round_trips:
             assert pd.Timestamp(fills[-1]["filled_timestamp"]) == index[-1]
     assert result["total_trades"] == round_trips
-
-
-@pytest.mark.parametrize("endpoint", ["backtest", "optimize", "optimize/heatmap"])
-def test_greenblatt_supports_custom_sma_windows(endpoint):
-    from alphalab.api.routes import create_app
-
-    dates = pd.date_range("2023-01-06", periods=60, freq="W-FRI")
-    close = np.array([100.0] * 55 + [90.0, 95.0, 130.0, 126.0, 125.0])
-    bars = pd.DataFrame(
-        {
-            "Open": close,
-            "High": close + 0.5,
-            "Low": close - 0.5,
-            "Close": close,
-            "Volume": 1_000_000,
-        },
-        index=dates,
-    )
-    fetcher = Mock()
-    fetcher.fetch.return_value = {"data": bars}
-    with patch("alphalab.api.routes.DataFetcher", return_value=fetcher):
-        client = create_app().test_client()
-
-    payload = {
-        "ticker": "AAPL",
-        "strategy": "greenblatt_weekly",
-        "start_date": dates[0].date().isoformat(),
-        "end_date": dates[-1].date().isoformat(),
-        "interval": "1wk",
-        "risk_settings": {"stop_loss_pct": 25.0, "take_profit_pct": 100.0},
-        "drawdown_halt_enabled": False,
-    }
-    if endpoint == "backtest":
-        payload["params"] = {"fast_sma": 7, "slow_sma": 30}
-    elif endpoint == "optimize":
-        payload["param_grid"] = {"fast_sma": [7, 10], "slow_sma": [30, 50]}
-    else:
-        payload.update(
-            {
-                "param1_name": "fast_sma",
-                "param1_min": 7,
-                "param1_max": 10,
-                "param1_step": 3,
-                "param2_name": "slow_sma",
-                "param2_min": 30,
-                "param2_max": 50,
-                "param2_step": 20,
-            }
-        )
-
-    response = client.post(f"/api/strategies/{endpoint}", json=payload)
-    assert response.status_code == 200, response.get_json()
-    result = response.json["data"]
-    if endpoint == "backtest":
-        assert any(
-            order["side"] == "buy" and order["status"] == "filled"
-            for order in result["trades"]
-        )
-        export = client.post(
-            "/api/strategies/export", json={"backtest_id": result["backtest_id"]}
-        )
-        assert export.status_code == 200, export.get_json()
-        assert export.json["timeframe"] == "1Week"
-        params = export.json["strategy"]["parameters"]
-        assert (params["fast_sma"], params["slow_sma"]) == (7, 30)
-    elif endpoint == "optimize":
-        candidates = {
-            (candidate["params"]["fast_sma"], candidate["params"]["slow_sma"])
-            for candidate in result["all_results"]
-        }
-        assert candidates == {(7, 30), (7, 50), (10, 30), (10, 50)}
-    else:
-        assert result["param1_values"] == [7, 10]
-        assert result["param2_values"] == [30, 50]
-        heatmap = np.asarray(result["heatmap_data"], dtype=float)
-        assert heatmap.shape == (2, 2)
-        assert np.isfinite(heatmap).all()

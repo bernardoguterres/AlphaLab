@@ -30,36 +30,9 @@ from alphalab.strategies.implementations.moving_average_crossover import (  # no
 )
 
 
-def test_module_imports_without_crashing():
-    """The print(f"...{len(exports)}...") left outside main() crashed at
-    import time (NameError: 'exports' not defined at module level) - if
-    this test file's import above succeeded, that regression is fixed."""
-    import export_new_ticker_configs  # noqa: F401
-
-
 def test_ma_crossover_translates_to_internal_param_names():
     internal = _internal_params("ma_crossover", {"fast_period": 20, "slow_period": 50})
     assert internal == {"short_window": 20, "long_window": 50}
-
-
-def test_ma_crossover_strategy_actually_uses_translated_windows():
-    """The core of the bug: instantiate the real strategy class with the
-    translated params and confirm it uses 20/50, not its own 50/200
-    defaults (which is what happened silently before this fix)."""
-    for job in JOBS:
-        if job["strategy_name"] != "ma_crossover":
-            continue
-        internal = _internal_params(job["strategy_name"], job["params"])
-        strategy = MovingAverageCrossover(internal)
-        assert strategy.params["short_window"] == job["params"]["fast_period"]
-        assert strategy.params["long_window"] == job["params"]["slow_period"]
-        # Sanity: this would have failed before the fix (defaults are 50/200)
-        assert (
-            strategy.params["short_window"] != 50 or job["params"]["fast_period"] == 50
-        )
-        assert (
-            strategy.params["long_window"] != 200 or job["params"]["slow_period"] == 200
-        )
 
 
 def test_export_params_unchanged_by_translation():

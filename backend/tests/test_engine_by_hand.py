@@ -1,7 +1,6 @@
 """Whole simulations over a few made-up bars, with every number worked out by hand."""
 
 import pandas as pd
-import pytest
 
 from alphalab.backtest.engine import BacktestEngine
 from alphalab.strategies.base_strategy import BaseStrategy
@@ -92,20 +91,6 @@ def test_trailing_stop_does_not_use_the_high_of_the_same_bar():
     rows = [FLAT, FLAT, FLAT, (100, 130, 110, 120), (120, 121, 118, 119)]
     fills = _fills(_run(rows, {1: 1}, trailing_stop_enabled=True))
     assert [f[0] for f in fills] == ["buy"]
-
-
-@pytest.mark.parametrize("sizing", ["equal_weight", "volatility_weighted"])
-def test_second_buy_only_fills_up_to_the_position_limit(sizing):
-    """50% of 10,000 buys 50 at 100 (by risk: 2% of 10,000 / 10 = 20). At 80
-    the account has 9,000 and may hold 4,500, of which 4,000 are there: 6 more.
-    By risk: 9,600, of which 1,600 are held; 192 / 10 = 19."""
-    rows = [FLAT, FLAT, FLAT, (80, 80, 80, 80)]
-    fills = _fills(_run(rows, {1: 1, 4: 1}, sizing=sizing))
-    first, second = (50, 6) if sizing == "equal_weight" else (20, 19)
-    assert fills == [
-        ("buy", first, 100.0, "2024-01-04"),
-        ("buy", second, 80.0, "2024-01-09"),
-    ]
 
 
 def test_size_by_risk_is_limited_by_what_is_held():

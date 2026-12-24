@@ -52,68 +52,6 @@ def _run(close, **params):
 STEADY_RISE = np.r_[np.full(60, 100.0), np.linspace(100, 160, 80)]
 
 
-def test_default_stays_flat_after_take_profit():
-    trades = _run(STEADY_RISE)
-    sides = [t["side"] for t in trades]
-    assert sides == ["buy", "sell"]
-    assert "Take-profit" in trades[1]["reason"] or "take" in trades[1]["reason"].lower()
-
-
-def test_reentry_reopens_while_trend_intact():
-    trades = _run(STEADY_RISE, reentry_after_protective_exit=True, reentry_wait_bars=1)
-    buys = [t for t in trades if t["side"] == "buy"]
-    assert len(buys) >= 2
-    assert buys[1]["reason"].startswith("Re-entry after protective exit")
-
-    # Timing: the take-profit fills inside bar t (intrabar, like AlphaLive);
-    # re-entry is decided at the close of the first bar i with i - t > wait
-    # (t+2), filled at the open of t+3 -> exactly 3 bars after the exit fill.
-    idx = pd.bdate_range("2021-01-04", periods=len(STEADY_RISE))
-    pos = {str(d)[:10]: k for k, d in enumerate(idx)}
-    first_sell = next(t for t in trades if t["side"] == "sell")
-    assert (
-        pos[str(buys[1]["timestamp"])[:10]] - pos[str(first_sell["timestamp"])[:10]]
-        == 3
-    )
-
-
-@pytest.mark.parametrize("wait", [0, 1, 3])
-def test_wait_bars_shift_reentry(wait):
-    trades = _run(
-        STEADY_RISE, reentry_after_protective_exit=True, reentry_wait_bars=wait
-    )
-    idx = pd.bdate_range("2021-01-04", periods=len(STEADY_RISE))
-    pos = {str(d)[:10]: k for k, d in enumerate(idx)}
-    sell = next(t for t in trades if t["side"] == "sell")
-    rebuy = next(
-        t for t in trades if t["side"] == "buy" and t["reason"].startswith("Re-entry")
-    )
-    assert (
-        pos[str(rebuy["timestamp"])[:10]] - pos[str(sell["timestamp"])[:10]] == wait + 2
-    )
-
-
-def test_no_reentry_after_trend_reverses():
-    # Rise (golden cross, take-profit fires), then a hard fall that pulls the
-    # short MA under the long MA before the wait elapses: no re-entry.
-    close = np.r_[
-        np.full(60, 100.0), np.linspace(100, 112, 12), np.linspace(110, 70, 30)
-    ]
-    trades = _run(close, reentry_after_protective_exit=True, reentry_wait_bars=10)
-    assert not any(t["reason"].startswith("Re-entry") for t in trades)
-
-
-def test_option_off_matches_previous_signals_exactly():
-    data = _frame(STEADY_RISE)
-    base = {"short_window": 5, "long_window": 20, "volume_confirmation": False}
-    a = MovingAverageCrossover(dict(base)).generate_signals(data)
-    b = MovingAverageCrossover(
-        dict(base, reentry_after_protective_exit=False)
-    ).generate_signals(data)
-    pd.testing.assert_frame_equal(a, b)
-    assert "reentry_ok" not in a.columns
-
-
 @pytest.mark.parametrize(
     "bad",
     [

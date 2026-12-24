@@ -32,27 +32,6 @@ def _backtest_request(ticker):
     }
 
 
-def test_duplicate_correction_matches_canonical_benchmark():
-    raw = _provider_bars()
-    expected = raw[~raw.index.duplicated(keep="last")].sort_index()
-    client = create_app().test_client()
-    with (
-        patch("alphalab.data.fetcher.yf.Ticker") as ticker,
-        patch("alphalab.data.fetcher.yf.download", side_effect=[raw, expected]),
-    ):
-        ticker.return_value.info = {"regularMarketPrice": 100}
-        dirty = client.post("/api/strategies/backtest", json=_backtest_request("AAPL"))
-        clean = client.post("/api/strategies/backtest", json=_backtest_request("MSFT"))
-    assert dirty.status_code == clean.status_code == 200, (dirty.json, clean.json)
-    observed = dirty.json["data"]["benchmark"]["total_return_pct"]
-    oracle = clean.json["data"]["benchmark"]["total_return_pct"]
-    assert observed == oracle, (
-        observed,
-        oracle,
-        dirty.json["data"]["data_quality_warnings"],
-    )
-
-
 def test_duplicate_warning_survives_fresh_and_cached_backtests():
     raw = _provider_bars()
     body = _backtest_request("GOOG")

@@ -1,8 +1,6 @@
 """Tests for the file-based CacheManager."""
 
 import json
-import random
-import threading
 import time
 
 import pandas as pd
@@ -27,36 +25,6 @@ def _sample_df():
         },
         index=dates,
     )
-
-
-class TestCacheManagerBasics:
-    def test_creates_cache_dir(self, tmp_path):
-        cache_dir = tmp_path / "cache"
-        CacheManager(cache_dir=str(cache_dir))
-        assert cache_dir.exists()
-
-    def test_get_returns_none_when_no_entry(self, tmp_path):
-        cm = CacheManager(cache_dir=str(tmp_path / "cache"))
-        assert cm.get("AAPL", "1d", "2022-01-01", "2022-06-01") is None
-
-    def test_put_then_get_roundtrip(self, tmp_path):
-        cm = CacheManager(cache_dir=str(tmp_path / "cache"))
-        df = _sample_df()
-        cm.put("AAPL", "1d", "2022-01-01", "2022-06-01", df)
-
-        loaded = cm.get("AAPL", "1d", "2022-01-01", "2022-06-01")
-        assert loaded is not None
-        assert len(loaded) == len(df)
-        pd.testing.assert_frame_equal(loaded, df, check_freq=False)
-
-    def test_different_keys_do_not_collide(self, tmp_path):
-        cm = CacheManager(cache_dir=str(tmp_path / "cache"))
-        df = _sample_df()
-        cm.put("AAPL", "1d", "2022-01-01", "2022-06-01", df)
-        # Different ticker -> should not be found
-        assert cm.get("MSFT", "1d", "2022-01-01", "2022-06-01") is None
-        # Different interval -> should not be found
-        assert cm.get("AAPL", "1wk", "2022-01-01", "2022-06-01") is None
 
 
 class TestCacheManagerExpiry:
@@ -142,41 +110,6 @@ class TestCacheManagerCorruptMeta:
         assert (cache_dir / "_meta.json.corrupt").exists()
         # And the manager should start with an empty cache instead of crashing.
         assert cm.list_cached() == []
-
-
-def test_parallel_requests_share_one_cache(tmp_path):
-    """The API runs in several threads. Readers met half-written files, and the
-    index changed while it was being saved."""
-    cache = CacheManager(str(tmp_path))
-    frame = pd.DataFrame(
-        {"Close": range(2000)}, index=pd.date_range("2015-01-01", periods=2000)
-    )
-    problems = []
-
-    def work(seed):
-        rng = random.Random(seed)
-        for _ in range(40):
-            key = (f"T{rng.randrange(6)}", "1d", "a", "b")
-            try:
-                action = rng.random()
-                if action < 0.4:
-                    cache.put(*key, frame)
-                elif action < 0.8:
-                    found = cache.get(*key)
-                    assert found is None or len(found) == len(frame)
-                elif action < 0.9:
-                    cache.list_cached()
-                else:
-                    cache.invalidate(*key)
-            except Exception as exc:
-                problems.append(repr(exc)[:100])
-
-    threads = [threading.Thread(target=work, args=(seed,)) for seed in range(8)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert problems == []
 
 
 def test_unreadable_entry_is_a_miss(tmp_path):

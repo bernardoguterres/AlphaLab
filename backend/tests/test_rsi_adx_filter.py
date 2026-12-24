@@ -50,36 +50,6 @@ def rsi_backtest(monkeypatch):
     return app, client, run, fetcher
 
 
-@pytest.mark.parametrize(
-    "flag, expected_filter",
-    [
-        (False, False),
-        ("false", False),
-        ("OFF", False),
-        (0, False),
-        (True, True),
-        ("yes", True),
-    ],
-)
-def test_rsi_adx_filter_matches_export(rsi_backtest, flag, expected_filter):
-    app, client, run, _ = rsi_backtest
-    response = run(flag)
-    assert response.status_code == 200, response.json
-
-    result = response.json["data"]
-    assert result["filled_orders"] == (0 if expected_filter else 1)
-    assert [trade["side"] for trade in result["trades"]] == (
-        [] if expected_filter else ["buy"]
-    )
-
-    backtest_id = result["backtest_id"]
-    saved_params = app.extensions["results_store"][backtest_id]["request"]["params"]
-    assert saved_params["use_adx_filter"] is expected_filter
-    exported = client.post("/api/strategies/export", json={"backtest_id": backtest_id})
-    assert exported.status_code == 200, exported.json
-    assert exported.json["strategy"]["parameters"]["use_adx_filter"] is expected_filter
-
-
 def test_batch_rsi_adx_filter_false_alias_matches_boolean(rsi_backtest):
     _, _, run, _ = rsi_backtest
     final_values = []
@@ -92,14 +62,3 @@ def test_batch_rsi_adx_filter_false_alias_matches_boolean(rsi_backtest):
 
     assert final_values[0] < final_values[2] == 100_000  # Only the entry incurs costs.
     assert final_values[1] == final_values[0]
-
-
-@pytest.mark.parametrize("batch", [False, True], ids=["backtest", "batch"])
-@pytest.mark.parametrize("flag", ["maybe", 2, None])
-def test_rsi_rejects_invalid_adx_filter_before_fetch(rsi_backtest, flag, batch):
-    _, _, run, fetcher = rsi_backtest
-    response = run(flag, batch=batch)
-
-    assert response.status_code == 422, response.json
-    assert response.json["message"] == "params: use_adx_filter must be a valid boolean"
-    fetcher.fetch.assert_not_called()

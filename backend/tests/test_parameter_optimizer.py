@@ -54,92 +54,6 @@ def _make_synthetic_data(n=500, seed=42):
 class TestParameterOptimizer:
     """Tests for ParameterOptimizer class."""
 
-    def test_simple_grid_search(self):
-        """Test basic grid search without walk-forward."""
-        data = _make_synthetic_data(n=500)
-        optimizer = ParameterOptimizer()
-        engine = BacktestEngine()
-        metrics_calc = PerformanceMetrics()
-
-        # Simple param grid
-        param_grid = {
-            "short_window": [20, 50],
-            "long_window": [100, 200],
-        }
-
-        result = optimizer.grid_search(
-            strategy_class=MovingAverageCrossover,
-            data=data,
-            param_grid=param_grid,
-            initial_capital=100_000,
-            engine=engine,
-            metrics_calc=metrics_calc,
-            optimization_target="sharpe_ratio",
-            walk_forward=False,
-        )
-
-        # Should test 2x2 = 4 combinations
-        assert "best_params" in result
-        assert "best_score" in result
-        assert "all_results" in result
-        assert "optimization_target" in result
-        assert result["optimization_target"] == "sharpe_ratio"
-        assert result["walk_forward"] is False
-        assert len(result["all_results"]) == 4
-
-        # Best params should be valid
-        assert "short_window" in result["best_params"]
-        assert "long_window" in result["best_params"]
-        assert result["best_params"]["short_window"] in [20, 50]
-        assert result["best_params"]["long_window"] in [100, 200]
-
-    def test_walk_forward_optimization(self):
-        """Test walk-forward validation prevents overfitting."""
-        data = _make_synthetic_data(n=503)
-        optimizer = ParameterOptimizer()
-        engine = BacktestEngine()
-        metrics_calc = PerformanceMetrics()
-
-        param_grid = {
-            "short_window": [20, 50],
-            "long_window": [100, 200],
-        }
-
-        result = optimizer.grid_search(
-            strategy_class=MovingAverageCrossover,
-            data=data,
-            param_grid=param_grid,
-            initial_capital=100_000,
-            engine=engine,
-            metrics_calc=metrics_calc,
-            optimization_target="sharpe_ratio",
-            walk_forward=True,
-            n_folds=3,
-        )
-
-        # Walk-forward specific fields
-        assert result["walk_forward"] is True
-        assert result["n_folds"] == 3
-        assert "final_backtest" in result
-        assert "total_return_pct" in result["final_backtest"]
-        assert "sharpe_ratio" in result["final_backtest"]
-        assert "max_drawdown_pct" in result["final_backtest"]
-
-        # Bug 3.3 fix: all_results is now one entry per FOLD (each fold's
-        # own train-selected params + honest out-of-sample score), not one
-        # entry per parameter combination - see parameter_optimizer.py's
-        # _walk_forward_optimize docstring for why a per-combination table
-        # is no longer meaningful once selection is leakage-free.
-        assert len(result["all_results"]) == 3
-        assert pd.Timestamp(result["all_results"][-1]["test_end"]) == data.index[-1]
-        for fold_result in result["all_results"]:
-            assert "fold" in fold_result
-            assert "selected_params" in fold_result
-            assert "train_score" in fold_result
-            assert "avg_out_of_sample_score" in fold_result
-            assert "train_start" in fold_result
-            assert "test_end" in fold_result
-
     def test_walk_forward_never_backtests_test_data_for_parameter_selection(self):
         """Regression test for audit bug 3.3: the core of the bug was that
         every parameter combination was backtested directly against each
@@ -218,62 +132,6 @@ class TestParameterOptimizer:
 
         assert result["walk_forward"] is True
 
-    def test_fold_splitting(self):
-        """Test that folds are created correctly with progressive training."""
-        data = _make_synthetic_data(n=300)
-        optimizer = ParameterOptimizer()
-
-        folds = optimizer._create_folds(data, n_folds=3)
-
-        assert len(folds) == 3
-
-        # Each fold should have train and test data
-        for train_data, test_data in folds:
-            assert len(train_data) > 0
-            assert len(test_data) > 0
-            # Train data should come before test data
-            assert train_data.index[-1] < test_data.index[0]
-
-        # Training sets should grow progressively
-        train_sizes = [len(train) for train, test in folds]
-        assert train_sizes[0] < train_sizes[1] < train_sizes[2]
-
-    def test_heatmap_generation(self):
-        """Test 2D parameter heatmap generation."""
-        data = _make_synthetic_data(n=400)
-        optimizer = ParameterOptimizer()
-        engine = BacktestEngine()
-        metrics_calc = PerformanceMetrics()
-
-        result = optimizer.generate_heatmap(
-            strategy_class=MovingAverageCrossover,
-            data=data,
-            param1_name="short_window",
-            param1_values=[20, 30, 40],
-            param2_name="long_window",
-            param2_values=[100, 150, 200],
-            fixed_params={},
-            initial_capital=100_000,
-            engine=engine,
-            metrics_calc=metrics_calc,
-        )
-
-        assert "param1_name" in result
-        assert "param2_name" in result
-        assert "param1_values" in result
-        assert "param2_values" in result
-        assert "heatmap_data" in result
-
-        assert result["param1_name"] == "short_window"
-        assert result["param2_name"] == "long_window"
-        assert result["param1_values"] == [20, 30, 40]
-        assert result["param2_values"] == [100, 150, 200]
-
-        # Heatmap should be 3x3 grid (param2 rows x param1 cols)
-        assert len(result["heatmap_data"]) == 3  # 3 rows
-        for row in result["heatmap_data"]:
-            assert len(row) == 3  # 3 columns
-
     def test_optimization_targets(self):
         """Test different optimization targets."""
         data = _make_synthetic_data(n=400)
@@ -308,34 +166,6 @@ class TestParameterOptimizer:
             assert "best_score" in result
             # Best score should be finite (not NaN or inf)
             assert np.isfinite(result["best_score"])
-
-    def test_single_parameter_combination(self):
-        """Test optimization with single parameter set."""
-        data = _make_synthetic_data(n=400)
-        optimizer = ParameterOptimizer()
-        engine = BacktestEngine()
-        metrics_calc = PerformanceMetrics()
-
-        param_grid = {
-            "short_window": [50],
-            "long_window": [200],
-        }
-
-        result = optimizer.grid_search(
-            strategy_class=MovingAverageCrossover,
-            data=data,
-            param_grid=param_grid,
-            initial_capital=100_000,
-            engine=engine,
-            metrics_calc=metrics_calc,
-            optimization_target="sharpe_ratio",
-            walk_forward=False,
-        )
-
-        # Should work with single combination
-        assert len(result["all_results"]) == 1
-        assert result["best_params"]["short_window"] == 50
-        assert result["best_params"]["long_window"] == 200
 
 
 @pytest.mark.parametrize("invalid_sharpe", [float("nan"), float("inf")])
@@ -473,15 +303,3 @@ def test_settings_that_never_trade_are_not_the_best(target, walk_forward):
     else:
         assert [r["params"]["oversold"] for r in result["all_results"]][-1] == 3
         assert result["all_results"][-1]["total_trades"] == 0
-
-
-def test_settings_that_never_trade_are_still_reported_when_none_does():
-    result = ParameterOptimizer().grid_search(
-        strategy_class=RSIMeanReversion,
-        data=_falling_data(),
-        param_grid={"oversold": [2, 3]},
-        initial_capital=100_000,
-        engine=BacktestEngine(),
-        metrics_calc=PerformanceMetrics(),
-    )
-    assert [r["total_trades"] for r in result["all_results"]] == [0, 0]

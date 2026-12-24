@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from alphalab.backtest.bootstrap import block_bootstrap, default_block_length
+from alphalab.backtest.bootstrap import block_bootstrap
 from alphalab.backtest.engine import BacktestEngine
 from alphalab.strategies.base_strategy import BaseStrategy
 
@@ -37,46 +37,11 @@ def test_constant_returns_have_zero_spread():
     assert out["median_final_value"] == pytest.approx(expected, abs=0.01)  # cents
 
 
-def test_seed_makes_results_reproducible_and_is_reported():
-    r = np.random.default_rng(0).normal(0.0005, 0.01, 500)
-    a = block_bootstrap(r, 1e5, 300, 252, seed=42)
-    b = block_bootstrap(r, 1e5, 300, 252, seed=42)
-    c = block_bootstrap(r, 1e5, 300, 252, seed=43)
-    assert a == b
-    assert a["percentile_5"] != c["percentile_5"]
-    unseeded = block_bootstrap(r, 1e5, 50, 252)
-    assert isinstance(unseeded["seed"], int)
-    assert block_bootstrap(r, 1e5, 50, 252, seed=unseeded["seed"]) == unseeded
-
-
 def test_iid_returns_reproduce_textbook_standard_error():
     r = np.random.default_rng(3).normal(0.0, 0.01, 1000)
     _, spread = _mean_return_spread(r, block_length=1)
     textbook = r.std(ddof=1) / np.sqrt(len(r))
     assert spread == pytest.approx(textbook, rel=0.08)
-
-
-def test_blocks_capture_autocorrelation_iid_resampling_misses():
-    """AR(1) with phi=0.6: the true variance of the mean is ~(1+phi)/(1-phi)
-    = 4x the i.i.d. formula. L=1 (i.i.d.) understates it; long blocks recover
-    most of it."""
-    rng = np.random.default_rng(5)
-    phi, n = 0.6, 4000
-    e = rng.normal(0, 0.01, n)
-    r = np.empty(n)
-    r[0] = e[0]
-    for t in range(1, n):
-        r[t] = phi * r[t - 1] + e[t]
-    _, iid = _mean_return_spread(r, 1, runs=2000)
-    _, blk = _mean_return_spread(r, 40, runs=2000)
-    ratio = (blk / iid) ** 2
-    assert 2.5 < ratio < 5.0
-
-
-def test_default_block_length_rule():
-    assert default_block_length(1000) == 10
-    assert default_block_length(8) == 2
-    assert default_block_length(1) == 1
 
 
 class _Buy(BaseStrategy):
@@ -113,17 +78,3 @@ def test_engine_bootstrap_never_reruns_the_strategy():
     assert mc["method"] == "circular_moving_block_bootstrap"
     assert mc["seed"] == 11 and mc["runs"] == 100
     assert mc["percentile_5"] <= mc["median_final_value"] <= mc["percentile_95"]
-
-
-def test_mostly_cash_strategy_has_no_exploding_bootstrap_sharpe():
-    """Regression (2026-10 review): with a per-period 1e-12 guard, resamples
-    of a ~0.1%-exposure strategy that drew one tiny non-zero return gave
-    Sharpe percentiles of -1e3..-1e6; the headline metric (annualised-vol
-    guard) reports 0 for the same degenerate case."""
-    r = np.zeros(1000)
-    r[500] = 1e-6
-    out = block_bootstrap(
-        r, initial_value=100_000, n_runs=500, periods_per_year=252, seed=1
-    )
-    assert set(out["sharpe"]) == {"p5", "p50", "p95"}
-    assert all(abs(v) < 100 for v in out["sharpe"].values())

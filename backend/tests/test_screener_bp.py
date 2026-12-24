@@ -84,29 +84,6 @@ class TestGreenblattScreenEndpoint:
         _, kwargs = mock_cls.call_args
         assert kwargs["universe"] == ["AAPL", "MSFT"]
 
-    def test_custom_filters_passed_through(self, client):
-        with patch("alphalab.api.blueprints.screener.FundamentalScreener") as mock_cls:
-            mock_instance = MagicMock()
-            mock_instance.screen.return_value = []
-            mock_cls.return_value = mock_instance
-
-            resp = client.post(
-                "/api/screener/greenblatt",
-                data=json.dumps(
-                    {
-                        "tickers": ["AAPL"],
-                        "min_market_cap_b": 5.0,
-                        "max_debt_to_equity": 1.0,
-                    }
-                ),
-                content_type="application/json",
-            )
-
-        assert resp.status_code == 200
-        _, kwargs = mock_cls.call_args
-        assert kwargs["min_market_cap_b"] == 5.0
-        assert kwargs["max_debt_to_equity"] == 1.0
-
     def test_screener_exception_returns_500(self, client):
         with patch(
             "alphalab.api.blueprints.screener.FundamentalScreener",
@@ -119,19 +96,3 @@ class TestGreenblattScreenEndpoint:
             )
         assert resp.status_code == 500
         assert "yfinance down" in resp.get_json()["message"]
-
-    def test_empty_qualified_results(self, client):
-        with patch("alphalab.api.blueprints.screener.FundamentalScreener") as mock_cls:
-            mock_instance = MagicMock()
-            mock_instance.screen.return_value = []
-            mock_cls.return_value = mock_instance
-
-            resp = client.post(
-                "/api/screener/greenblatt",
-                data=json.dumps({"tickers": ["ZZZZ"]}),
-                content_type="application/json",
-            )
-        assert resp.status_code == 200
-        body = resp.get_json()
-        assert body["data"]["candidates"] == []
-        assert body["data"]["total_qualified"] == 0

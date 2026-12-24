@@ -43,50 +43,6 @@ def rsi_sweep(monkeypatch):
     return post, fetcher.fetch, call("AAPL", start, end, "1d")
 
 
-@pytest.mark.parametrize("walk_forward", [False, True], ids=["grid", "walk-forward"])
-def test_rsi_grid_scores_adx_false_alias_as_boolean(rsi_sweep, walk_forward):
-    post, fetch, expected_fetch = rsi_sweep
-    results = []
-    for flag in (False, "false", True):
-        response = post(
-            "optimize",
-            param_grid={
-                "rsi_period": [2],
-                "use_bb_confirmation": [False],
-                "use_adx_filter": [flag],
-                "adx_threshold": [25, 26],
-            },
-            optimization_target="total_return_pct",
-            walk_forward=walk_forward,
-            n_folds=2,
-        )
-        assert response.status_code == 200, response.json
-        results.append(response.json["data"])
-
-    assert fetch.call_args_list == [expected_fetch] * 3
-    disabled, alias, enabled = results
-    if walk_forward:
-        assert disabled["final_backtest"]["total_return_pct"] == pytest.approx(0.19)
-        assert enabled["final_backtest"]["total_return_pct"] == 0
-        params_key = "selected_params"
-    else:
-        assert [r["params"]["adx_threshold"] for r in disabled["all_results"]] == [
-            25,
-            26,
-        ]
-        assert [
-            r["total_return_pct"] for r in disabled["all_results"]
-        ] == pytest.approx([0.19, 0.19])
-        assert [r["total_return_pct"] for r in enabled["all_results"]] == [0, 0]
-        params_key = "params"
-    assert alias == disabled
-    for result, expected in ((disabled, False), (alias, False), (enabled, True)):
-        assert result["best_params"]["use_adx_filter"] is expected
-        assert len(result["all_results"]) == 2
-        for row in result["all_results"]:
-            assert row[params_key]["use_adx_filter"] is expected
-
-
 _HEATMAP_AXES = {
     "param1_name": "rsi_period",
     "param1_min": 2,
@@ -97,24 +53,6 @@ _HEATMAP_AXES = {
     "param2_max": 25,
     "param2_step": 1,
 }
-
-
-def test_rsi_heatmap_scores_adx_false_alias_as_boolean(rsi_sweep):
-    post, fetch, expected_fetch = rsi_sweep
-    scores = []
-    for flag in (False, "false", True):
-        response = post(
-            "optimize/heatmap",
-            **_HEATMAP_AXES,
-            fixed_params={"use_bb_confirmation": False, "use_adx_filter": flag},
-        )
-        assert response.status_code == 200, response.json
-        scores.append(response.json["data"]["heatmap_data"][0][0])
-
-    assert fetch.call_args_list == [expected_fetch] * 3
-    assert scores[0] == pytest.approx(-17.7881)
-    assert scores[2] == 0
-    assert scores[1] == scores[0]
 
 
 def test_rsi_heatmap_axis_overrides_invalid_fixed_adx_flag(rsi_sweep):

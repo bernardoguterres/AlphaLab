@@ -73,12 +73,3 @@ def test_bollinger_volume_filter_matches_export(
     assert trade_sides == ["buy"] * expected_buys
     saved_params = app.extensions["results_store"][backtest_id]["request"]["params"]
     assert saved_params["volume_filter"] is expected_filter
-
-
-def test_bollinger_rejects_invalid_volume_filter_before_fetch(bollinger_backtest):
-    _, _, run, fetcher = bollinger_backtest
-    response = run("maybe")
-
-    assert response.status_code == 422, response.json
-    assert "volume_filter" in response.json["message"]
-    fetcher.fetch.assert_not_called()

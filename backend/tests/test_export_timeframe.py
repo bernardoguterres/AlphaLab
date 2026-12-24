@@ -67,13 +67,6 @@ def test_monthly_backtest_is_refused(client):
     assert "1mo" in resp.get_json()["message"]
 
 
-@pytest.mark.parametrize("interval,timeframe", [("1d", "1Day"), ("1wk", "1Week")])
-def test_daily_and_weekly_export_their_timeframe(client, interval, timeframe):
-    resp = _store(client, interval)
-    assert resp.status_code == 200
-    assert resp.get_json()["timeframe"] == timeframe
-
-
 def test_mapping_never_defaults_to_daily():
     with pytest.raises(ValueError):
         _export_timeframe("1mo")

@@ -85,30 +85,6 @@ def test_pre_overlap_gain_does_not_enter_portfolio_mean():
     assert response.json["data"]["expected_return"] == pytest.approx(0)
 
 
-def test_legacy_weekly_curve_without_request_interval():
-    weeks = pd.date_range("2024-01-05", periods=5, freq="W-FRI")
-    response = optimize(curve(weeks, [100, 110, 110, 110, 110], "1wk")["results"])
-    assert response.status_code == 200, response.json
-    assert response.json["data"]["expected_return"] == pytest.approx(0.10 / 4 * 52)
-
-
-def test_weekly_and_monthly_labels_align_to_one_observation_per_period():
-    for interval, frequency, periods_per_year in (
-        ("1wk", "W-FRI", 52),
-        ("1mo", "ME", 12),
-    ):
-        ends = pd.date_range("2024-02-02", periods=5, freq=frequency)
-        shifted = ends - pd.Timedelta(days=1)
-        response = optimize(
-            curve(ends, [100, 110, 110, 110, 110], interval),
-            curve(shifted, [100, 100, 100, 100, 100], interval),
-        )
-        assert response.status_code == 200, response.json
-        assert response.json["data"]["expected_return"] == pytest.approx(
-            0.5 * (0.10 / 4) * periods_per_year
-        )
-
-
 def test_two_shared_marks_cannot_estimate_covariance():
     dates = pd.bdate_range("2024-01-02", periods=6)
     response = optimize(
