@@ -30,7 +30,8 @@ def test_saved_exports_keep_their_run_when_uuid_prefixes_match(monkeypatch, tmp_
 
     def synthetic_download(ticker, *, start, end, interval, **kwargs):
         assert (start, end, interval) == {
-            "SPY": ("2023-01-02", "2023-12-29", "1d"),
+            # Yahoo excludes the end: the day after the requested one.
+            "SPY": ("2023-01-02", "2023-12-30", "1d"),
             "QQQ": ("2024-01-01", "2024-12-30", "1wk"),
         }[ticker]
         dates = pd.date_range(start, end, freq="B" if interval == "1d" else "W-MON")

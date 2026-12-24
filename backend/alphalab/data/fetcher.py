@@ -13,6 +13,9 @@ logger = setup_logger("alphalab.fetcher")
 
 VALID_INTERVALS = ("1d", "1wk", "1mo")
 
+# Adjusting prices for splits and dividends leaves differences around 1e-16.
+ROUNDING = 1e-9
+
 
 class DataFetchError(Exception):
     """Raised when data fetching fails after all retries."""
@@ -210,6 +213,12 @@ class DataFetcher:
         self, ticker: str, start: str, end: str, interval: str
     ) -> pd.DataFrame:
         """Download data with exponential backoff retries."""
+        if interval == "1d":
+            # Yahoo leaves out the end date itself. Today stays out: its bar
+            # may be unfinished, and it would be cached like that.
+            today = pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d")
+            after = pd.Timestamp(end) + pd.Timedelta(days=1)
+            end = min(after.strftime("%Y-%m-%d"), today)
         last_error = None
         for attempt in range(1, self.max_retries + 1):
             try:
@@ -288,8 +297,10 @@ class DataFetcher:
         # OHLC relationship: High >= Open, Close and Low <= Open, Close
         if {"Open", "High", "Low", "Close"}.issubset(df.columns):
             total_checks += 3
-            bad_high = (df["High"] < df[["Open", "Close"]].max(axis=1)).sum()
-            bad_low = (df["Low"] > df[["Open", "Close"]].min(axis=1)).sum()
+            top = df[["Open", "Close"]].max(axis=1)
+            bottom = df[["Open", "Close"]].min(axis=1)
+            bad_high = (df["High"] < top * (1 - ROUNDING)).sum()
+            bad_low = (df["Low"] > bottom * (1 + ROUNDING)).sum()
             if bad_high == 0:
                 passed_checks += 1
             else:

@@ -271,7 +271,7 @@ def gapped_daily_app(monkeypatch, tmp_path):
     download.assert_called_once_with(
         WINDOW["ticker"],
         start=WINDOW["start_date"],
-        end=WINDOW["end_date"],
+        end="2022-12-31",  # exclusive at Yahoo: the day after end_date
         interval="1d",
         auto_adjust=True,
         progress=False,

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from ..utils.logger import setup_logger
+from .fetcher import ROUNDING
 
 logger = setup_logger("alphalab.validator")
 
@@ -191,19 +192,21 @@ class DataValidator:
         if not required.issubset(df.columns):
             return df
 
-        bad_high = df["High"] < df[["Open", "Close"]].max(axis=1)
-        bad_low = df["Low"] > df[["Open", "Close"]].min(axis=1)
+        top = df[["Open", "Close"]].max(axis=1)
+        bottom = df[["Open", "Close"]].min(axis=1)
+        bad_high = df["High"] < top * (1 - ROUNDING)
+        bad_low = df["Low"] > bottom * (1 + ROUNDING)
+        df["High"] = df["High"].where(~(df["High"] < top), top)
+        df["Low"] = df["Low"].where(~(df["Low"] > bottom), bottom)
 
         if bad_high.any():
             count = bad_high.sum()
-            df.loc[bad_high, "High"] = df.loc[bad_high, ["Open", "Close"]].max(axis=1)
             report.warnings.append(
                 f"Corrected {count} rows where High < max(Open, Close)"
             )
 
         if bad_low.any():
             count = bad_low.sum()
-            df.loc[bad_low, "Low"] = df.loc[bad_low, ["Open", "Close"]].min(axis=1)
             report.warnings.append(
                 f"Corrected {count} rows where Low > min(Open, Close)"
             )

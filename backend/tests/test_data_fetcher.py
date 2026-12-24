@@ -214,3 +214,44 @@ class TestDataFetcher:
             == 200
         )
         mock_download.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "end, interval, asked",
+        [
+            ("2024-12-31", "1d", "2025-01-01"),  # was missing its last day
+            ("2024-12-31", "1wk", "2024-12-31"),
+            ("2025-03-04", "1d", "2025-03-05"),
+            ("2025-03-05", "1d", "2025-03-05"),  # today: its bar is not finished
+            ("2025-12-31", "1d", "2025-03-05"),
+        ],
+    )
+    @patch("alphalab.data.fetcher.yf.download")
+    def test_last_requested_day_is_downloaded(
+        self, download, end, interval, asked, tmp_path
+    ):
+        """Yahoo excludes the end date; the date filter and the UI include it."""
+        download.return_value = _mock_download()
+        fetcher = DataFetcher(cache_dir=str(tmp_path / "cache"))
+        fetcher._validated_tickers.add("AAPL")
+        now = pd.Timestamp("2025-03-05 11:00", tz="America/New_York")
+        with patch("alphalab.data.fetcher.pd.Timestamp.now", return_value=now):
+            fetcher.fetch("AAPL", "2023-01-01", end, interval)
+        assert download.call_args.kwargs["end"] == asked
+
+
+@pytest.mark.parametrize("size, clean", [(1e-14, True), (0.01, False)])
+def test_rounding_of_adjusted_prices_is_not_bad_data(size, clean):
+    """Yahoo's adjusted SPY has a close 3e-14 above the high of the day. That
+    cost 10% of the quality score and gave a warning."""
+    from alphalab.data.validator import DataValidator
+
+    df = _mock_download()
+    df.loc[df.index[5], ["Open", "High", "Close"]] = [150.0, 150.0, 150.0 + size * 150]
+    df.loc[df.index[9], ["Open", "Low", "Close"]] = [150.0, 150.0, 150.0 - size * 150]
+    df.loc[df.index[5], "Low"] = 149.0
+    df.loc[df.index[9], "High"] = 151.0
+    assert (DataFetcher._quality_check(df, "SPY")["score"] == 1.0) is clean
+    cleaned, report = DataValidator().validate_and_clean(df, "SPY")
+    assert (not [w for w in report.warnings if "Corrected" in w]) is clean
+    assert (cleaned["High"] >= cleaned["Close"]).all()
+    assert (cleaned["Low"] <= cleaned["Close"]).all()
