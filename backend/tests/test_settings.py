@@ -134,6 +134,8 @@ class TestSettingsManager:
 
     def test_api_key_configured_flags(self, tmp_path, monkeypatch):
         """Test that configured flags reflect environment variables."""
+        for name in ("ALPACA_API_KEY", "ALPACA_SECRET_KEY"):
+            monkeypatch.delenv(name, raising=False)
         settings_file = tmp_path / "app_settings.json"
         mgr = SettingsManager(settings_file)
 
