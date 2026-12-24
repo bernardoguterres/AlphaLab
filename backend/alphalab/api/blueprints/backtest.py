@@ -192,7 +192,10 @@ def run_backtest():
 
     response = results.to_dict()
     response["backtest_id"] = result_id
-    response["data_quality_warnings"] = report.warnings
+    response["data_quality_warnings"] = [
+        *report.warnings,
+        *strategy.data_warnings(featured),
+    ]
     response["data_quality_notes"] = getattr(report, "notes", [])
     return jsonify({"status": "ok", "data": response})
 
@@ -396,7 +399,10 @@ def compare_strategies():
             **results.to_dict(),
             "ticker": body.ticker,
             "interval": interval,
-            "data_quality_warnings": report.warnings,
+            "data_quality_warnings": [
+                *report.warnings,
+                *strategy.data_warnings(featured),
+            ],
         }
 
     return jsonify({"status": "ok", "data": comparison})
@@ -490,6 +496,7 @@ def batch_backtest():
                         *_coverage_warnings(
                             cleaned.index, body.start_date, body.end_date, interval
                         ),
+                        *strategy.data_warnings(featured),
                     ],
                     "metrics": metrics,
                 }

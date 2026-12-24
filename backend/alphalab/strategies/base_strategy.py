@@ -53,6 +53,23 @@ class BaseStrategy(ABC):
         """Generate signals for data with optional past bars for indicator warmup."""
         return self.generate_signals(data)
 
+    def data_warnings(self, data: pd.DataFrame) -> list[str]:
+        """What the user should know about running this strategy on *data*."""
+        longest = max(
+            (
+                value
+                for key, value in self.params.items()
+                if key.endswith(_WINDOW_SUFFIXES)
+            ),
+            default=0,
+        )
+        if len(data) > longest:
+            return []
+        return [
+            f"Only {len(data)} bars for a longest indicator window of {longest}: "
+            "the strategy had little or no chance to trade"
+        ]
+
     # ------------------------------------------------------------------
     # Shared helpers
     # ------------------------------------------------------------------

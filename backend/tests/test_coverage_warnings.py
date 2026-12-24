@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from alphalab.api.helpers import _coverage_warnings
+from alphalab.api.routes import create_app
 
 
 def _idx(start, end, freq="B"):
@@ -310,3 +311,32 @@ def test_heatmap_response_carries_the_data_warning(gapped_daily_app):
     )
     assert response.status_code == 200, response.json
     assert response.json["data"]["data_quality_warnings"] == [GAP_WARNING]
+
+
+@pytest.mark.parametrize("path", ["strategies/backtest", "strategies/batch-backtest"])
+@pytest.mark.parametrize("bars,warned", [(65, True), (260, False)])
+def test_run_shorter_than_the_indicator_window_says_so(path, bars, warned):
+    """MA 50/200 on 65 bars returned 0 trades and 0% as if it had been tried."""
+    app = create_app()
+    index = pd.date_range("2023-01-02", periods=bars, freq="B", name="Date")
+    data = pd.DataFrame(
+        {"Open": 10.0, "High": 10.5, "Low": 9.5, "Close": 10.0, "Volume": 1000},
+        index=index,
+    )
+    data["Close"] += [(i % 7) / 20 for i in range(bars)]
+    app.extensions["fetcher"].fetch = Mock(return_value={"data": data, "metadata": {}})
+    response = app.test_client().post(
+        f"/api/{path}",
+        json={
+            "ticker": "SPY",
+            "tickers": ["SPY"],
+            "strategy": "ma_crossover",
+            "start_date": str(index[0].date()),
+            "end_date": str(index[-1].date()),
+        },
+    )
+    result = response.get_json()["data"]
+    if "results" in result:
+        result = result["results"][0]
+    text = " ".join(result["data_quality_warnings"])
+    assert ("longest indicator window of 200" in text) == warned
