@@ -12,6 +12,12 @@ from ..utils.logger import setup_logger
 logger = setup_logger("alphalab.param_optimizer")
 
 
+def _traded(result) -> bool:
+    """Whether a backtest bought anything. One that did not has a Sharpe ratio
+    and a drawdown of 0, which would win against every setting that loses."""
+    return any(t.get("status") == "filled" for t in result.trades)
+
+
 def _run_candidate(engine, **kwargs):
     result = engine.run_backtest(**kwargs)
     if result.failure_reason:
@@ -101,6 +107,7 @@ class ParameterOptimizer:
     ) -> dict:
         """Simple grid search without walk-forward."""
         results = []
+        idle = []  # settings that never traded: listed, but after the others
 
         for combo in combinations:
             params = dict(zip(param_names, combo))
@@ -131,18 +138,20 @@ class ParameterOptimizer:
                 }
                 if not all(np.isfinite(value) for value in scores.values()):
                     raise ValueError("Candidate produced a non-finite metric")
-                results.append({"params": params, **scores})
+                group = results if _traded(backtest_result) else idle
+                group.append({"params": params, **scores})
 
             except Exception as e:
                 logger.warning("Failed to test params %s: %s", params, e)
                 continue
 
-        if not results:
+        if not results and not idle:
             raise ValueError("No valid parameter combinations found")
 
         # Sort by score (descending for most metrics, ascending for drawdown)
         reverse = optimization_target != "max_drawdown_pct"
         results.sort(key=lambda x: x["score"], reverse=reverse)
+        results += idle
 
         return {
             "best_params": results[0]["params"],
@@ -182,6 +191,7 @@ class ParameterOptimizer:
         fold-level selection leakage-free.
         """
         best = None
+        best_traded = False
         for combo in combinations:
             params = dict(zip(param_names, combo))
             try:
@@ -198,10 +208,14 @@ class ParameterOptimizer:
                 logger.debug("Grid search failed for %s: %s", params, e)
                 continue
 
-            if best is None or self._is_better(
-                score, best["score"], optimization_target
+            traded = _traded(result)
+            if best is None or (
+                self._is_better(score, best["score"], optimization_target)
+                if traded == best_traded
+                else traded
             ):
                 best = {"params": params, "score": score}
+                best_traded = traded
 
         return best
 

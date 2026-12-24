@@ -9,7 +9,10 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from alphalab.backtest.parameter_optimizer import ParameterOptimizer
-from alphalab.strategies.implementations import MovingAverageCrossover
+from alphalab.strategies.implementations import (
+    MovingAverageCrossover,
+    RSIMeanReversion,
+)
 from alphalab.backtest.engine import BacktestEngine
 from alphalab.backtest.metrics import PerformanceMetrics
 from alphalab.data.processor import FeatureEngineer
@@ -426,3 +429,59 @@ def test_walk_forward_rejects_non_finite_final_metrics(monkeypatch):
             walk_forward=True,
             n_folds=2,
         )
+
+
+def _falling_data():
+    """A long decline: every setting that buys loses money."""
+    rng = np.random.default_rng(3)
+    n = 400
+    close = 200 * np.exp(np.cumsum(rng.normal(-0.004, 0.015, n)))
+    open_ = close * (1 + rng.normal(0, 0.003, n))
+    frame = pd.DataFrame(
+        {
+            "Open": open_,
+            "High": np.maximum(open_, close) * 1.004,
+            "Low": np.minimum(open_, close) * 0.996,
+            "Close": close,
+            "Volume": 1_000_000,
+        },
+        index=pd.bdate_range("2020-01-01", periods=n),
+    )
+    return FeatureEngineer().process(frame)
+
+
+@pytest.mark.parametrize("walk_forward", [False, True])
+@pytest.mark.parametrize("target", ["sharpe_ratio", "max_drawdown_pct"])
+def test_settings_that_never_trade_are_not_the_best(target, walk_forward):
+    """An RSI below 3 never occurs, so that setting stays in cash: Sharpe 0 and
+    no drawdown. It won against every setting that traded."""
+    result = ParameterOptimizer().grid_search(
+        strategy_class=RSIMeanReversion,
+        data=_falling_data(),
+        param_grid={"oversold": [3, 35, 45], "use_bb_confirmation": [False]},
+        initial_capital=100_000,
+        engine=BacktestEngine(),
+        metrics_calc=PerformanceMetrics(),
+        optimization_target=target,
+        walk_forward=walk_forward,
+        n_folds=2,
+    )
+    assert result["best_params"]["oversold"] != 3
+    if walk_forward:
+        chosen = [f["selected_params"]["oversold"] for f in result["all_results"]]
+        assert 3 not in chosen
+    else:
+        assert [r["params"]["oversold"] for r in result["all_results"]][-1] == 3
+        assert result["all_results"][-1]["total_trades"] == 0
+
+
+def test_settings_that_never_trade_are_still_reported_when_none_does():
+    result = ParameterOptimizer().grid_search(
+        strategy_class=RSIMeanReversion,
+        data=_falling_data(),
+        param_grid={"oversold": [2, 3]},
+        initial_capital=100_000,
+        engine=BacktestEngine(),
+        metrics_calc=PerformanceMetrics(),
+    )
+    assert [r["total_trades"] for r in result["all_results"]] == [0, 0]
