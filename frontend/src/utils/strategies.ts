@@ -214,14 +214,17 @@ export function paramLabel(strategy: StrategyType, key: string): string {
   return STRATEGIES[strategy].params.find((p) => p.key === key)?.label ?? key;
 }
 
-/** "Short window 50 · Long window 200 · Cooldown days 5": the first three numeric parameters. */
+/** "Short window 50 · Long window 200 · Cooldown days 5": the first three numeric parameters, then any changed switch. */
 export function paramSummary(strategy: StrategyType, params: StrategyParams): string {
   const values = params as unknown as Record<string, number | boolean>;
-  return STRATEGIES[strategy].params
-    .filter((p) => p.kind === "number")
-    .slice(0, 3)
-    .map((p) => `${p.label} ${values[p.key]}`)
-    .join(" · ");
+  const numbers = STRATEGIES[strategy].params.filter((p) => p.kind === "number").slice(0, 3);
+  const switches = STRATEGIES[strategy].params.filter(
+    (p) => p.kind === "boolean" && values[p.key] !== undefined && values[p.key] !== p.default,
+  );
+  return [
+    ...numbers.map((p) => `${p.label} ${values[p.key]}`),
+    ...switches.map((p) => `${p.label}: ${values[p.key] ? "on" : "off"}`),
+  ].join(" · ");
 }
 
 /** Looks up a strategy by id, accepting the API's own casing too ("MA_Crossover"). */

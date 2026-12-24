@@ -46,6 +46,14 @@ describe("strategy registry", () => {
       "Short window 50 · Long window 200 · Cooldown days 5",
     );
   });
+
+  it("adds switches changed from their default to the summary", () => {
+    const params = { ...DEFAULT_PARAMS.ma_crossover, volume_confirmation: false, reentry_after_protective_exit: true };
+    expect(paramSummary("ma_crossover", params)).toBe(
+      "Short window 50 · Long window 200 · Cooldown days 5 · Volume confirmation: off · " +
+        "Re-enter after stop/take-profit while trend holds: on",
+    );
+  });
 });
 
 describe("strategyName", () => {
