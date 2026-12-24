@@ -299,6 +299,13 @@ class DataFetcher:
             else:
                 issues.append(f"Low > min(Open, Close) on {bad_low} rows")
 
+            total_checks += 1
+            missing = df[["Open", "High", "Low", "Close"]].isna().any(axis=1).sum()
+            if missing == 0:
+                passed_checks += 1
+            else:
+                issues.append(f"{missing} rows with a missing price")
+
             # Extreme daily moves (>50%)
             daily_return = df["Close"].pct_change(fill_method=None).abs()
             extreme = (daily_return > 0.5).sum()

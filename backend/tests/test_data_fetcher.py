@@ -187,6 +187,16 @@ class TestDataFetcher:
         assert cached == {**original, "from_cache": True}
         mock_download.assert_called_once()
 
+    def test_missing_prices_lower_the_quality_score(self):
+        """Bars without a close passed every check and scored 100%."""
+        bars = _mock_download()
+        full = DataFetcher._quality_check(bars, "AAPL")
+        assert full == {"score": 1.0, "issues": []}
+        bars.iloc[10:15, bars.columns.get_loc("Close")] = float("nan")
+        report = DataFetcher._quality_check(bars, "AAPL")
+        assert report["score"] < 1
+        assert report["issues"] == ["5 rows with a missing price"]
+
     @patch("alphalab.data.fetcher.yf.download", return_value=_mock_download())
     @patch("alphalab.data.fetcher.yf.Ticker")
     def test_empty_lookup_does_not_blacklist_ticker(
