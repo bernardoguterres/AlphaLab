@@ -71,6 +71,9 @@ export interface BacktestMetrics {
     expectancy: number;
     best_trade: number;
     worst_trade: number;
+    /** Positions still open at the end. Every other figure here excludes them. */
+    open_trades?: number;
+    open_trades_pnl?: number;
   };
   consistency: {
     profitable_months_pct: number;

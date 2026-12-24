@@ -469,3 +469,48 @@ class TestMultiTickerAndTerminalTradeMetrics:
         assert res_open["trades"]["total_trades"] == 2
         assert res_open["trades"]["win_rate"] == 1.0
         assert res_open["trades"]["best_trade"] == pytest.approx(249.0)
+
+
+@pytest.mark.parametrize("stop_loss_pct", [50.0, 1.0])
+def test_position_open_at_the_end_is_reported(featured_data, stop_loss_pct):
+    """Win rate and profit factor cover closed trades only. Without this figure
+    a run ending with one large open winner looked like a losing strategy."""
+    from alphalab.backtest.engine import BacktestEngine
+    from alphalab.strategies.base_strategy import BaseStrategy
+
+    class BuyTwice(BaseStrategy):
+        def validate_params(self):
+            pass
+
+        def required_columns(self):
+            return ["Close"]
+
+        def generate_signals(self, data):
+            signals = self._init_signals_frame(data)
+            for bar, signal in ((10, 1), (60, -1), (200, 1)):
+                signals.iloc[bar, 0] = signal
+            return signals
+
+    result = BacktestEngine().run_backtest(
+        BuyTwice(),
+        featured_data,
+        initial_capital=100_000,
+        drawdown_halt_enabled=False,
+        risk_settings={
+            "stop_loss_pct": stop_loss_pct,
+            "take_profit_pct": 100.0,
+            "max_position_size_pct": 50.0,
+            "commission_per_trade": 5.0,
+        },
+    )
+    trades = PerformanceMetrics().calculate_all(result.equity_curve, result.trades)[
+        "trades"
+    ]
+    last_buy = [t for t in result.trades if t["side"] == "buy"][-1]
+    if stop_loss_pct == 50.0:
+        assert trades["open_trades"] == 1 and trades["total_trades"] == 1
+        close = featured_data["Close"].iloc[-1]
+        expected = last_buy["shares"] * (close - last_buy["filled_price"]) - 5.0
+        assert trades["open_trades_pnl"] == pytest.approx(expected, abs=0.02)
+    else:
+        assert trades["open_trades"] == 0 and trades["open_trades_pnl"] == 0.0

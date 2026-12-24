@@ -54,6 +54,10 @@ function groups(m: BacktestMetrics): [title: string, rows: Row[]][] {
         ["Expectancy", formatCurrency(m.trades.expectancy)],
         ["Best trade", formatCurrency(m.trades.best_trade)],
         ["Worst trade", formatCurrency(m.trades.worst_trade)],
+        !!m.trades.open_trades && [
+          `Still open at the end (${m.trades.open_trades}, not counted above)`,
+          formatCurrency(m.trades.open_trades_pnl ?? 0),
+        ],
       ],
     ],
     [

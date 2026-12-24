@@ -105,4 +105,14 @@ describe("MetricsBreakdown win rate", () => {
     expect(screen.getByText("55.00%")).toBeInTheDocument();
     expect(screen.queryByText(/0\.55%/)).not.toBeInTheDocument();
   });
+
+  it("says when a position is still open and not counted", () => {
+    const trades = { ...SAMPLE_METRICS.trades, open_trades: 1, open_trades_pnl: -1234.5 };
+    const { unmount } = render(<MetricsBreakdown metrics={{ ...SAMPLE_METRICS, trades }} />);
+    expect(screen.getByText(/Still open at the end \(1, not counted above\)/)).toBeInTheDocument();
+    expect(screen.getByText(formatCurrency(-1234.5))).toBeInTheDocument();
+    unmount();
+    render(<MetricsBreakdown metrics={SAMPLE_METRICS} />);
+    expect(screen.queryByText(/Still open at the end/)).toBeNull();
+  });
 });

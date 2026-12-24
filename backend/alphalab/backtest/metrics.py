@@ -121,6 +121,19 @@ class PerformanceMetrics:
             "consistency": self._consistency_metrics(eq, periods_per_year),
         }
 
+        if not include_open_trades:
+            # The statistics above cover completed round trips only. Say what
+            # they leave out: a run that ends with a large open winner or loser
+            # otherwise looks inconsistent with its total return.
+            total_pnl = float(eq["value"].iloc[-1] - eq["value"].iloc[0])
+            open_trades = self._open_trade_count(trades)
+            result["trades"]["open_trades"] = open_trades
+            result["trades"]["open_trades_pnl"] = (
+                round(total_pnl - sum(self.round_trips(trades)), 2)
+                if open_trades
+                else 0.0
+            )
+
         result["assumptions"] = {
             "cash_return_pct": 0.0,
             "risk_free_rate_pct": round(self.rf * 100, 4),
@@ -393,6 +406,19 @@ class PerformanceMetrics:
                     trips.append(term_pnl)
 
         return trips
+
+    @staticmethod
+    def _open_trade_count(trades: list[dict]) -> int:
+        """Number of tickers still held after the last trade."""
+        held: dict[str, float] = {}
+        for t in trades:
+            if t.get("status") == "filled":
+                sign = 1 if t.get("side") == "buy" else -1
+                ticker = str(t.get("ticker") or "")
+                held[ticker] = held.get(ticker, 0.0) + sign * float(
+                    t.get("shares", 0) or 0
+                )
+        return sum(shares > 1e-9 for shares in held.values())
 
     @staticmethod
     def _trade_metrics(
