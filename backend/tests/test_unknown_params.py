@@ -149,3 +149,54 @@ class TestNonDefaultParamsChangeBehavior:
         fast_signals = fast.generate_signals(data)
         slow_signals = slow.generate_signals(data)
         assert not fast_signals["signal"].equals(slow_signals["signal"])
+
+
+ALL_STRATEGIES = [strategy_class for strategy_class, _ in STRATEGIES]
+
+
+def _parameters(*kinds):
+    return [
+        pytest.param(strategy_class, name, id=f"{strategy_class.__name__}-{name}")
+        for strategy_class in ALL_STRATEGIES
+        for name, default in strategy_class().params.items()
+        if type(default) in kinds
+    ]
+
+
+@pytest.mark.parametrize("strategy_class,name", _parameters(int, float))
+def test_number_parameter_rejects_other_values(strategy_class, name):
+    """Such a value used to crash inside the indicator code (HTTP 500) or be
+    ignored, giving a normal-looking result for other settings."""
+    for value in ("10", None, [1], {}, True, -1, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match=name):
+            strategy_class({name: value})
+
+
+@pytest.mark.parametrize("strategy_class,name", _parameters(bool))
+def test_flag_parameter_rejects_other_values(strategy_class, name):
+    for value in ("false", 2, None):
+        with pytest.raises(ValueError, match=name):
+            strategy_class({name: value})
+    # A heatmap axis sends 0 and 1.
+    assert strategy_class({name: 0}).params[name] is False
+    assert strategy_class({name: 1.0}).params[name] is True
+
+
+@pytest.mark.parametrize(
+    "strategy_class,name,value",
+    [
+        (MovingAverageCrossover, "short_window", 10.5),
+        (MovingAverageCrossover, "long_window", 1e308),
+        (MovingAverageCrossover, "volume_avg_period", 0),
+        (TrendAdaptiveRSI, "trend_lookback", 0),
+        (GreenblattWeekly, "min_hold_bars", 0.5),
+    ],
+)
+def test_bar_count_must_be_a_usable_whole_number(strategy_class, name, value):
+    with pytest.raises(ValueError, match=name):
+        strategy_class({name: value})
+
+
+def test_whole_number_given_as_float_is_accepted():
+    params = MovingAverageCrossover({"short_window": 10.0, "cooldown_days": 0}).params
+    assert params["short_window"] == 10 and isinstance(params["short_window"], int)

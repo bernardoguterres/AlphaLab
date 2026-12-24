@@ -1,6 +1,8 @@
 """Abstract base class for all trading strategies."""
 
+import math
 from abc import ABC, abstractmethod
+from numbers import Integral, Real
 from typing import Any
 
 import pandas as pd
@@ -8,6 +10,12 @@ import pandas as pd
 from ..utils.logger import setup_logger
 
 logger = setup_logger("alphalab.strategy")
+
+# Parameters that count bars, by the end of their name. The first group sizes an
+# indicator window, which needs at least one bar.
+_WINDOW_SUFFIXES = ("period", "window", "sma", "lookback")
+_COUNT_SUFFIXES = _WINDOW_SUFFIXES + ("bars", "days")
+_MAX_BARS = 10_000
 
 
 class BaseStrategy(ABC):
@@ -20,6 +28,7 @@ class BaseStrategy(ABC):
 
     def __init__(self, params: dict[str, Any] | None = None):
         self.params = params or {}
+        self._validate_param_types()
         self.validate_params()
 
     # ------------------------------------------------------------------
@@ -84,6 +93,47 @@ class BaseStrategy(ABC):
                 continue
             last_signal_idx = i
         return signals
+
+    def _validate_param_types(self):
+        """Raise ``ValueError`` for a value of the wrong kind.
+
+        The strategy's own defaults say what each parameter is. Without this a
+        string or a fraction reached the indicator code: some crashed there and
+        some were ignored, giving a normal-looking result for other settings.
+        Unknown names are left to ``_reject_unknown_params``.
+        """
+        if not self.params:
+            return
+        reference = object.__new__(type(self))
+        reference.params = {}
+        reference.validate_params()
+        for key, value in self.params.items():
+            if key not in reference.params:
+                continue
+            where = f"{self.name}: {key}"
+            if isinstance(reference.params[key], bool):
+                # A heatmap axis can only carry numbers, so 0 and 1 count too.
+                if not isinstance(value, Real) or value not in (0, 1):
+                    raise ValueError(f"{where} must be true or false, got {value!r}")
+                self.params[key] = bool(value)
+                continue
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, Real)
+                or not math.isfinite(value)
+            ):
+                raise ValueError(f"{where} must be a number, got {value!r}")
+            if value < 0:
+                raise ValueError(f"{where} must not be negative, got {value!r}")
+            if key.endswith(_COUNT_SUFFIXES):
+                lowest = 1 if key.endswith(_WINDOW_SUFFIXES) else 0
+                if value != int(value) or not lowest <= value <= _MAX_BARS:
+                    raise ValueError(
+                        f"{where} must be a whole number from {lowest} to "
+                        f"{_MAX_BARS}, got {value!r}"
+                    )
+                if not isinstance(value, Integral):
+                    self.params[key] = int(value)
 
     def _reject_unknown_params(self, known: set[str]):
         """Raise ValueError if ``self.params`` has any key outside ``known``.
