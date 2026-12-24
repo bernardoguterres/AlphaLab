@@ -32,6 +32,15 @@ def rsi_ewm(close: pd.Series, period: int = 14) -> pd.Series:
     return rsi.clip(0, 100)
 
 
+def sma(data: pd.DataFrame, window: int) -> pd.Series:
+    """Simple moving average of Close. FeatureEngineer precomputes a few
+    windows (from the full history); any other window is computed here."""
+    column = f"SMA_{window}"
+    if column in data:
+        return data[column]
+    return data["Close"].rolling(window, min_periods=window).mean()
+
+
 def bollinger(close: pd.Series, period: int = 20, std: float = 2.0):
     """(lower, middle, upper) with sample std (ddof=1). Identical to
     FeatureEngineer's BB_* columns for (20, 2.0)."""

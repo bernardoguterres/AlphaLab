@@ -14,6 +14,7 @@ unresolved cross-repo parity decision. Do not assume live parity here.
 import pandas as pd
 
 from ..base_strategy import BaseStrategy
+from ..indicators import rsi_ewm
 from ...utils.logger import setup_logger
 
 logger = setup_logger("alphalab.strategy.rsi_simple")
@@ -22,8 +23,8 @@ logger = setup_logger("alphalab.strategy.rsi_simple")
 class RSISimple(BaseStrategy):
     """Ultra-simple RSI mean reversion for frequent trading.
 
-    Entry: RSI < oversold (default 40)
-    Exit: RSI > overbought (default 60)
+    Entry: RSI(period) < oversold (default 40)
+    Exit: RSI(period) > overbought (default 60)
 
     No confirmation filters, no state machine, no extra logic.
 
@@ -44,7 +45,13 @@ class RSISimple(BaseStrategy):
         self._reject_unknown_params({"period", "oversold", "overbought"})
 
     def required_columns(self) -> list[str]:
-        return ["Close", "RSI"]
+        return ["Close"]
+
+    def generate_signals_with_history(
+        self, data: pd.DataFrame, history: pd.DataFrame
+    ) -> pd.DataFrame:
+        bars = pd.concat([history, data])
+        return self.generate_signals(bars).iloc[len(history) :]
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
         """Generate signals from a bare RSI threshold check.
@@ -58,7 +65,7 @@ class RSISimple(BaseStrategy):
         p = self.params
         signals = self._init_signals_frame(data)
 
-        rsi = data["RSI"]
+        rsi = rsi_ewm(data["Close"], p["period"])
 
         for i in range(len(data)):
             if pd.isna(rsi.iloc[i]):

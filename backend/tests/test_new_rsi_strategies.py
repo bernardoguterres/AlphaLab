@@ -54,7 +54,7 @@ class TestRSISimple:
     def test_required_columns(self):
         s = RSISimple()
         cols = s.required_columns()
-        assert cols == ["Close", "RSI"]
+        assert cols == ["Close"]  # computes RSI(period) itself
 
     def test_generates_signals(self):
         data = _make_featured_data()
@@ -63,13 +63,13 @@ class TestRSISimple:
         assert "signal" in signals.columns
         assert set(signals["signal"].unique()).issubset({-1, 0, 1})
 
-    def test_buy_signal_only_when_rsi_below_oversold(self):
+    def test_buy_signal_only_when_rsi_below_oversold(self, monkeypatch):
         # Build a tiny synthetic frame so we control RSI exactly.
         idx = pd.date_range("2022-01-01", periods=5)
         data = pd.DataFrame({"Close": [10, 10, 10, 10, 10]}, index=idx)
         data["RSI"] = [50, 35, np.nan, 65, 45]
         s = RSISimple({"oversold": 40, "overbought": 60})
-        signals = s.generate_signals(data)
+        signals = _gen_with_injected_indicators(s, data, monkeypatch)
 
         assert signals["signal"].iloc[0] == 0  # RSI 50 -> hold
         assert signals["signal"].iloc[1] == 1  # RSI 35 < 40 -> buy
@@ -77,20 +77,20 @@ class TestRSISimple:
         assert signals["signal"].iloc[3] == -1  # RSI 65 > 60 -> sell
         assert signals["signal"].iloc[4] == 0  # RSI 45 -> hold
 
-    def test_confidence_increases_with_distance_from_threshold(self):
+    def test_confidence_increases_with_distance_from_threshold(self, monkeypatch):
         idx = pd.date_range("2022-01-01", periods=2)
         data = pd.DataFrame({"Close": [10, 10]}, index=idx)
         data["RSI"] = [39, 10]  # both oversold, second one more extreme
         s = RSISimple({"oversold": 40, "overbought": 60})
-        signals = s.generate_signals(data)
+        signals = _gen_with_injected_indicators(s, data, monkeypatch)
         assert signals["confidence"].iloc[1] > signals["confidence"].iloc[0]
 
-    def test_reason_populated_on_signal(self):
+    def test_reason_populated_on_signal(self, monkeypatch):
         idx = pd.date_range("2022-01-01", periods=1)
         data = pd.DataFrame({"Close": [10]}, index=idx)
         data["RSI"] = [20]
         s = RSISimple()
-        signals = s.generate_signals(data)
+        signals = _gen_with_injected_indicators(s, data, monkeypatch)
         assert "oversold" in signals["reason"].iloc[0]
 
     def test_empty_dataframe_does_not_crash(self):
@@ -202,12 +202,13 @@ class TestTrendAdaptiveRSI:
         assert s.params["uptrend_buy"] == 45
         assert s.params["downtrend_sell"] == 55
 
-    def test_required_columns_uses_trend_sma_param(self):
-        s = TrendAdaptiveRSI({"trend_sma": 50})
-        cols = s.required_columns()
-        assert "SMA_50" in cols
-        assert "Close" in cols
-        assert "RSI" in cols
+    def test_required_columns_do_not_depend_on_trend_sma(self):
+        # Only a few SMA_* columns are precomputed. Requiring one made every
+        # other trend_sma fail; the strategy computes a missing one itself.
+        for window in (50, 35):
+            cols = TrendAdaptiveRSI({"trend_sma": window}).required_columns()
+            assert "Close" in cols and "RSI" in cols
+            assert not any(col.startswith("SMA_") for col in cols)
 
     def test_generates_signals_on_featured_data(self):
         data = _make_featured_data()

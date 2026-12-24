@@ -29,7 +29,7 @@ because backtests showed they cut winners too early.
 import pandas as pd
 
 from ..base_strategy import BaseStrategy
-from ..indicators import rsi_ewm
+from ..indicators import rsi_ewm, sma
 from ...utils.logger import setup_logger
 
 logger = setup_logger("alphalab.strategy.greenblatt_weekly")
@@ -76,13 +76,6 @@ class GreenblattWeekly(BaseStrategy):
     def required_columns(self) -> list[str]:
         return ["Close"]
 
-    @staticmethod
-    def _sma(data: pd.DataFrame, window: int) -> pd.Series:
-        column = f"SMA_{window}"
-        if column in data:
-            return data[column]
-        return data["Close"].rolling(window, min_periods=window).mean()
-
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
         return self._generate_signals(data, first_bar=0)
 
@@ -102,8 +95,8 @@ class GreenblattWeekly(BaseStrategy):
 
         close = data["Close"]
         rsi = rsi_ewm(close, p["rsi_period"])
-        fast_sma = self._sma(data, p["fast_sma"])
-        slow_sma = self._sma(data, p["slow_sma"])
+        fast_sma = sma(data, p["fast_sma"])
+        slow_sma = sma(data, p["slow_sma"])
 
         # Date labels identify the bar's calendar week. Preserve their
         # civil dates even when a weekly source attaches a timezone.

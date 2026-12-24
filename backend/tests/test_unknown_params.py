@@ -200,3 +200,37 @@ def test_bar_count_must_be_a_usable_whole_number(strategy_class, name, value):
 def test_whole_number_given_as_float_is_accepted():
     params = MovingAverageCrossover({"short_window": 10.0, "cooldown_days": 0}).params
     assert params["short_window"] == 10 and isinstance(params["short_window"], int)
+
+
+def _signals(strategy, data):
+    return strategy.generate_signals(data)["signal"].tolist()
+
+
+def test_rsi_simple_uses_its_period(featured_data):
+    """It always read the ready-made 14-bar RSI, whatever the period was."""
+    default = _signals(RSISimple(), featured_data)
+    assert _signals(RSISimple({"period": 5}), featured_data) != default
+    # The default is unchanged: same signals as from the 14-bar column.
+    rsi = featured_data["RSI"]
+    assert default == ((rsi < 40).astype(int) - (rsi > 60).astype(int)).tolist()
+
+
+def test_rsi_simple_uses_the_bars_before_the_scored_window(featured_data):
+    strategy = RSISimple({"period": 30})
+    full = strategy.generate_signals(featured_data)
+    history, window = featured_data.iloc[:200], featured_data.iloc[200:]
+    scored = strategy.generate_signals_with_history(window, history)
+    assert scored["signal"].tolist() == full["signal"].iloc[200:].tolist()
+    assert scored.index.equals(window.index)
+
+
+def test_trend_adaptive_rsi_accepts_any_trend_window(featured_data):
+    """Only 10, 20, 50, 100 and 200 worked; any other window failed the whole
+    backtest although AlphaLive accepts 10 to 200."""
+    strategy = TrendAdaptiveRSI({"trend_sma": 35})
+    assert strategy.backtest_ready_check(featured_data)
+    signals = _signals(strategy, featured_data)
+    assert any(signals)
+    precomputed = _signals(TrendAdaptiveRSI({"trend_sma": 50}), featured_data)
+    without_column = featured_data.drop(columns="SMA_50")
+    assert _signals(TrendAdaptiveRSI({"trend_sma": 50}), without_column) == precomputed

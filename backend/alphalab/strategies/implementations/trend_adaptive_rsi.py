@@ -14,7 +14,7 @@ Target: 10-20 trades/month on daily bars, 2-4/day on 15Min bars.
 import pandas as pd
 
 from ..base_strategy import BaseStrategy
-from ..indicators import rsi_ewm
+from ..indicators import rsi_ewm, sma
 from ...utils.logger import setup_logger
 
 logger = setup_logger("alphalab.strategy.trend_adaptive")
@@ -75,7 +75,7 @@ class TrendAdaptiveRSI(BaseStrategy):
         )
 
     def required_columns(self) -> list[str]:
-        return ["Close", "RSI", f"SMA_{self.params.get('trend_sma', 50)}"]
+        return ["Close", "RSI"]
 
     def generate_signals(self, data: pd.DataFrame) -> pd.DataFrame:
         """Generate adaptive signals based on market regime."""
@@ -96,30 +96,28 @@ class TrendAdaptiveRSI(BaseStrategy):
 
         close = data["Close"]
         rsi = rsi_ewm(data["Close"], p["rsi_period"])
-        sma_col = f"SMA_{p['trend_sma']}"
-
-        if sma_col not in data.columns:
-            logger.error(f"Missing required column: {sma_col}")
-            return signals.iloc[first_bar:]
-
-        sma = data[sma_col]
+        trend_sma = sma(data, p["trend_sma"])
 
         # State machine
         in_position = False
 
         for i in range(max(first_bar, p["trend_lookback"]), len(data)):
-            if pd.isna(close.iloc[i]) or pd.isna(rsi.iloc[i]) or pd.isna(sma.iloc[i]):
+            if (
+                pd.isna(close.iloc[i])
+                or pd.isna(rsi.iloc[i])
+                or pd.isna(trend_sma.iloc[i])
+            ):
                 continue
 
             close_curr = close.iloc[i]
             rsi_curr = rsi.iloc[i]
-            sma_curr = sma.iloc[i]
+            sma_curr = trend_sma.iloc[i]
 
             # Detect market regime
             above_sma = close_curr > sma_curr
-            sma_slope = (sma.iloc[i] - sma.iloc[i - p["trend_lookback"]]) / sma.iloc[
-                i - p["trend_lookback"]
-            ]
+            sma_slope = (
+                trend_sma.iloc[i] - trend_sma.iloc[i - p["trend_lookback"]]
+            ) / trend_sma.iloc[i - p["trend_lookback"]]
 
             if above_sma and sma_slope > 0.005:  # 0.5% rise over lookback = uptrend
                 regime = "uptrend"
