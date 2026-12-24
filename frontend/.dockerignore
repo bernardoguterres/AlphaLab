@@ -1,0 +1,5 @@
+# `COPY . .` would otherwise replace the image's own packages with local ones
+node_modules/
+dist/
+.env
+.env.*

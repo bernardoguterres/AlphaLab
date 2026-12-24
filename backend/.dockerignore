@@ -1,0 +1,11 @@
+# `COPY . .` would otherwise put local secrets and caches into the image
+.env
+.env.*
+!.env.example
+**/__pycache__/
+.pytest_cache/
+logs/
+data/raw/
+data/processed/
+data/cache/
+tests/
