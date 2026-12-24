@@ -488,11 +488,11 @@ class PerformanceMetrics:
         profitable_years = (yearly > 0).sum()
         total_years = len(yearly)
 
-        # Winning/losing streaks
-        signs = (eq["return"].dropna() > 0).astype(int)
+        # Winning/losing streaks in bars; a flat bar (no position) ends both
+        signs = np.sign(eq["return"].dropna())
         streaks = signs.groupby((signs != signs.shift()).cumsum())
         win_streaks = [len(g) for _, g in streaks if g.iloc[0] == 1]
-        loss_streaks = [len(g) for _, g in streaks if g.iloc[0] == 0]
+        loss_streaks = [len(g) for _, g in streaks if g.iloc[0] == -1]
 
         # Rolling Sharpe (trailing 1 year, in bar-count terms for this
         # equity curve's own frequency - e.g. a 52-bar window on weekly

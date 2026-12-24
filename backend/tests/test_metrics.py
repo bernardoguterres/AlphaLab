@@ -514,3 +514,13 @@ def test_position_open_at_the_end_is_reported(featured_data, stop_loss_pct):
         assert trades["open_trades_pnl"] == pytest.approx(expected, abs=0.02)
     else:
         assert trades["open_trades"] == 0 and trades["open_trades_pnl"] == 0.0
+
+
+def test_days_without_a_position_are_not_a_losing_streak():
+    """A strategy that waits most of the time showed a streak of 810 losses."""
+    value = [100.0] * 50 + [101.0, 102.0, 101.0, 100.0, 99.0] + [99.0] * 300 + [98.0]
+    index = pd.bdate_range("2023-01-02", periods=len(value))
+    eq = pd.DataFrame({"value": value}, index=index)
+    eq["return"] = eq["value"].pct_change()
+    result = PerformanceMetrics._consistency_metrics(eq, 252)
+    assert (result["longest_win_streak"], result["longest_loss_streak"]) == (2, 3)

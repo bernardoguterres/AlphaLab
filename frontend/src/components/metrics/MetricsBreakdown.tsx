@@ -64,8 +64,8 @@ function groups(m: BacktestMetrics): [title: string, rows: Row[]][] {
       "Consistency",
       [
         ["Profitable months", formatPercent(m.consistency.profitable_months_pct, 2, false)],
-        ["Longest win streak", formatNumber(m.consistency.longest_win_streak, 0)],
-        ["Longest loss streak", formatNumber(m.consistency.longest_loss_streak, 0)],
+        ["Longest win streak (bars)", formatNumber(m.consistency.longest_win_streak, 0)],
+        ["Longest loss streak (bars)", formatNumber(m.consistency.longest_loss_streak, 0)],
         ["Ulcer index", formatNumber(m.consistency.ulcer_index)],
       ],
     ],
