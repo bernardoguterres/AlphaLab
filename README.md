@@ -146,7 +146,7 @@ Contract and cross-engine evidence exist at four levels, which shouldn't be conf
   parameter model before returning JSON.
 - **Local contract fixture (always runs).** `backend/tests/test_local_export_contract.py` validates
   every exportable strategy's real, final export JSON against a small, versioned, AlphaLab-only
-  snapshot (`backend/tests/fixtures/export_contract_v1.2.json`) - field names, nested block shapes,
+  snapshot (`backend/tests/fixtures/export_contract_v1.3.json`) - field names, nested block shapes,
   alias translations, and rejection of `rsi_simple`/`vwap_reversion`. It needs no AlphaLive checkout
   and can't silently skip, but it only catches AlphaLab's own export drift, not whether a future
   AlphaLive version would still accept it, and it doesn't prove signal parity.

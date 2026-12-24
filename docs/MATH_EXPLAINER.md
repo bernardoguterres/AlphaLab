@@ -43,9 +43,9 @@ Every strategy follows the same shape: a set of pre-computed indicator columns, 
 
 | Strategy | Entry | Exit |
 |---|---|---|
-| **MA Crossover** | Fast SMA(10) crosses above slow SMA(50) | Opposite crossover |
-| **RSI Mean Reversion** | RSI < oversold threshold | RSI returns to 50, 2.5×ATR stop-loss, or 40-bar max hold |
-| **Momentum Breakout** | Close > 20-bar high **and** volume ≥ 150% of its 20-bar average **and** RSI ≥ 50 | 3×ATR trailing stop or breakdown below the breakout level |
+| **MA Crossover** | Fast SMA(50) crosses above slow SMA(200), with volume above its 20-bar average | Opposite crossover |
+| **RSI Mean Reversion** | RSI < oversold threshold | RSI > overbought threshold (with a touch of the upper Bollinger Band), 2.5×ATR stop-loss, or 40-bar max hold |
+| **Momentum Breakout** | Close > 20-bar high **and** volume ≥ 150% of its 20-bar average **and** RSI ≥ 50 | 2×ATR stop-loss, 3×ATR trailing stop, or close below the 20-bar low |
 | **Bollinger Breakout** | N consecutive closes above (or below, for shorts) the band + volume confirmation | Price returns to within 1% of the middle band (the 20-SMA) |
 | **VWAP Reversion** | Close deviates > *k* standard deviations below rolling VWAP **and** RSI oversold | Price reverts back to VWAP |
 | **Bollinger + RSI Combo** | Close ≤ lower band **and** RSI < 45 | Close ≥ middle band **or** RSI > 55 |
