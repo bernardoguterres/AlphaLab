@@ -1,5 +1,6 @@
 """Shared helper functions for API route handlers."""
 
+from collections import OrderedDict
 from datetime import datetime, timezone
 
 from flask import jsonify, request
@@ -23,6 +24,19 @@ def json_body(allow_empty: bool = False) -> dict:
     if not isinstance(body, dict):
         raise BadRequest("Request body must be a JSON object")
     return body
+
+
+class RecentResults(OrderedDict):
+    """Backtest results by id, for exports and portfolio work. Keeps the most
+    recent ones: every run holds its full equity curve, so a server left
+    running would otherwise grow without limit."""
+
+    MAX_RESULTS = 100
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        while len(self) > self.MAX_RESULTS:
+            self.popitem(last=False)
 
 
 def _fetch_and_prepare(

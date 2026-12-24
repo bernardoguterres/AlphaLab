@@ -340,3 +340,10 @@ def test_run_shorter_than_the_indicator_window_says_so(path, bars, warned):
         result = result["results"][0]
     text = " ".join(result["data_quality_warnings"])
     assert ("longest indicator window of 200" in text) == warned
+
+
+def test_result_store_keeps_only_recent_runs():
+    store = create_app().extensions["results_store"]
+    for run in range(store.MAX_RESULTS + 5):
+        store[run] = {}
+    assert list(store) == list(range(5, store.MAX_RESULTS + 5))

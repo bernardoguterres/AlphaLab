@@ -16,6 +16,7 @@ from .blueprints.settings_bp import settings_bp
 
 # Re-exported for backward compatibility (tests import these from routes)
 from .helpers import (  # noqa: F401
+    RecentResults,
     _build_export_json,
     _fetch_and_prepare,
     _translate_params_for_export,
@@ -52,7 +53,7 @@ def create_app() -> Flask:
     CORS(app, origins=config.api.cors_origins)
 
     app.extensions["fetcher"] = DataFetcher()
-    app.extensions["results_store"] = {}
+    app.extensions["results_store"] = RecentResults()
 
     @app.before_request
     def _before():
