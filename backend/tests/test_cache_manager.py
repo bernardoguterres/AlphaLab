@@ -1,6 +1,8 @@
 """Tests for the file-based CacheManager."""
 
 import json
+import random
+import threading
 import time
 
 import pandas as pd
@@ -140,3 +142,63 @@ class TestCacheManagerCorruptMeta:
         assert (cache_dir / "_meta.json.corrupt").exists()
         # And the manager should start with an empty cache instead of crashing.
         assert cm.list_cached() == []
+
+
+def test_parallel_requests_share_one_cache(tmp_path):
+    """The API runs in several threads. Readers met half-written files, and the
+    index changed while it was being saved."""
+    cache = CacheManager(str(tmp_path))
+    frame = pd.DataFrame(
+        {"Close": range(2000)}, index=pd.date_range("2015-01-01", periods=2000)
+    )
+    problems = []
+
+    def work(seed):
+        rng = random.Random(seed)
+        for _ in range(40):
+            key = (f"T{rng.randrange(6)}", "1d", "a", "b")
+            try:
+                action = rng.random()
+                if action < 0.4:
+                    cache.put(*key, frame)
+                elif action < 0.8:
+                    found = cache.get(*key)
+                    assert found is None or len(found) == len(frame)
+                elif action < 0.9:
+                    cache.list_cached()
+                else:
+                    cache.invalidate(*key)
+            except Exception as exc:
+                problems.append(repr(exc)[:100])
+
+    threads = [threading.Thread(target=work, args=(seed,)) for seed in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert problems == []
+
+
+def test_unreadable_entry_is_a_miss(tmp_path):
+    """A damaged file made every request for it fail until it expired."""
+    cache = CacheManager(str(tmp_path))
+    key = ("AAPL", "1d", "a", "b")
+    cache.put(*key, pd.DataFrame({"Close": [1.0, 2.0]}))
+    (file,) = tmp_path.glob("*.parquet")
+    file.write_bytes(file.read_bytes()[:50])
+    assert cache.get(*key) is None
+    assert cache.list_cached() == []
+
+
+def test_index_survives_an_interrupted_save(tmp_path, monkeypatch):
+    cache = CacheManager(str(tmp_path))
+    cache.put("AAPL", "1d", "a", "b", pd.DataFrame({"Close": [1.0, 2.0]}))
+
+    def interrupted(obj, handle, **_):
+        handle.write("{")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("alphalab.data.cache_manager.json.dump", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        cache.put("MSFT", "1d", "a", "b", pd.DataFrame({"Close": [3.0]}))
+    assert CacheManager(str(tmp_path)).get("AAPL", "1d", "a", "b") is not None
