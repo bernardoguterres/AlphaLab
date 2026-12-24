@@ -108,6 +108,20 @@ class TestDataValidator:
         assert report.values_imputed >= 2
         assert cleaned["Close"].isna().sum() == 0
 
+    @pytest.mark.parametrize("value", [0.0, -1.0, np.inf])
+    @pytest.mark.parametrize("column", ["Open", "High", "Low", "Close"])
+    def test_impossible_price_is_treated_as_missing(self, column, value):
+        """A Low of 0 set off a stop-loss that never happened."""
+        df = _make_ohlcv()
+        expected, _ = DataValidator().validate_and_clean(
+            df.assign(**{column: df[column].where(df.index != df.index[50])}), "TEST"
+        )
+        df.loc[df.index[50], column] = value
+        cleaned, report = DataValidator().validate_and_clean(df, "TEST")
+        pd.testing.assert_frame_equal(cleaned, expected)
+        assert cleaned["Low"].min() > 0
+        assert any("Ignored 1 impossible price" in w for w in report.warnings)
+
     def test_quality_report_dict(self):
         report = QualityReport(
             completeness=0.95,

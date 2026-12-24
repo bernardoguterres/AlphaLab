@@ -153,6 +153,13 @@ class DataValidator:
         drop_mask = pd.Series(False, index=df.index)
 
         for col in price_cols:
+            # Yahoo sends 0 for prices it does not have.
+            impossible = ~(df[col].isna() | (df[col] > 0) & np.isfinite(df[col]))
+            if impossible.any():
+                df[col] = df[col].mask(impossible)
+                report.warnings.append(
+                    f"Ignored {int(impossible.sum())} impossible price(s) in {col}"
+                )
             nans = df[col].isna()
             if not nans.any():
                 continue
