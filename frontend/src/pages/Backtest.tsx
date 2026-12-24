@@ -154,7 +154,7 @@ export default function Backtest() {
 
   const handleSave = () => {
     if (currentRun && !addToHistory([currentRun])) {
-      toast.error("Could not save to history. Try again.");
+      toast.error("Could not save to history. If this browser's storage is full, delete saved runs in the Overview.");
     }
   };
 

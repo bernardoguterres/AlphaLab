@@ -119,7 +119,7 @@ export default function Compare() {
       },
     })));
     if (!saved) {
-      toast.error("Could not save to history. Try again.");
+      toast.error("Could not save to history. If this browser's storage is full, delete saved runs in the Overview.");
       return;
     }
     toast.success("Saved completed comparison runs to the Overview");

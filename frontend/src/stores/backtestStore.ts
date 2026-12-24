@@ -25,6 +25,8 @@ interface BacktestStore {
   setCurrentRun: (run: BacktestHistoryItem | null) => void;
   setBackendOnline: (online: boolean) => void;
   addToHistory: (items: BacktestHistoryItem[]) => boolean;
+  /** Saves the list as given. false if the browser refused; nothing changes then. */
+  setHistory: (history: BacktestHistoryItem[]) => boolean;
 }
 
 export const useBacktestStore = create<BacktestStore>((set, get) => ({
@@ -38,8 +40,8 @@ export const useBacktestStore = create<BacktestStore>((set, get) => ({
   },
   setCurrentRun: (run) => set({ currentRun: run }),
   setBackendOnline: (online) => set({ isBackendOnline: online }),
-  addToHistory: (items) => {
-    const history = [...items, ...get().history].slice(0, HISTORY_LIMIT);
+  addToHistory: (items) => get().setHistory([...items, ...get().history].slice(0, HISTORY_LIMIT)),
+  setHistory: (history) => {
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
     } catch {

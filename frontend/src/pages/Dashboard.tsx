@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import type { BacktestHistoryItem } from "@/types";
 import { ApiOfflineNotice } from "@/components/layout/ApiOfflineNotice";
 import { Page } from "@/components/layout/Page";
@@ -18,12 +20,32 @@ const RECENT_RUNS = 8;
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { history, setCurrentRun } = useBacktestStore();
+  const { history, setCurrentRun, setHistory } = useBacktestStore();
+  const [showAll, setShowAll] = useState(false);
   const latest = history[0];
 
   const openRun = (run: BacktestHistoryItem) => {
     setCurrentRun(run);
     navigate("/backtest");
+  };
+
+  const deleteRun = (run: BacktestHistoryItem) => {
+    const index = history.indexOf(run);
+    if (!setHistory(history.filter((h) => h !== run))) {
+      toast.error("Could not delete the run");
+      return;
+    }
+    toast(`Deleted ${run.ticker} ${strategyName(run.strategy)}`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          const now = useBacktestStore.getState().history;
+          if (!setHistory([...now.slice(0, index), run, ...now.slice(index)])) {
+            toast.error("Could not restore the run");
+          }
+        },
+      },
+    });
   };
 
   return (
@@ -62,7 +84,15 @@ export default function Dashboard() {
           {history.length > 0 && (
             <Section
               title="Saved runs"
-              aside={history.length > RECENT_RUNS ? `Latest ${RECENT_RUNS} of ${history.length}` : `${history.length} in this browser`}
+              aside={
+                history.length > RECENT_RUNS ? (
+                  <Button variant="link" size="sm" onClick={() => setShowAll(!showAll)}>
+                    {showAll ? `Show latest ${RECENT_RUNS}` : `Show all ${history.length}`}
+                  </Button>
+                ) : (
+                  `${history.length} in this browser`
+                )
+              }
             >
               <Table>
                 <thead>
@@ -80,7 +110,7 @@ export default function Dashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {history.slice(0, RECENT_RUNS).map((run) => (
+                  {history.slice(0, showAll ? undefined : RECENT_RUNS).map((run) => (
                     <tr key={run.id} className="hover:bg-muted/50">
                       <Td num className="text-muted-foreground">
                         {formatDate(run.date)}
@@ -104,6 +134,14 @@ export default function Dashboard() {
                           Open
                         </Button>
                         <SavedRunExport run={run} />
+                        <Button
+                          variant="link"
+                          size="sm"
+                          aria-label={`Delete ${run.ticker} ${strategyName(run.strategy)}`}
+                          onClick={() => deleteRun(run)}
+                        >
+                          Delete
+                        </Button>
                       </Td>
                     </tr>
                   ))}

@@ -239,3 +239,23 @@ it("keeps completed comparison results and prior history when browser storage re
   expect(runs.slice(2)).toEqual(history.slice(0, 48));
   expect(requestsTo("/compare")).toHaveLength(1);
 });
+
+it("lists every saved run, deletes one and can undo it", async () => {
+  // Storage fills after about 15 ten-year runs; without a way to delete them
+  // nothing could ever be saved again, and only the latest 8 were listed.
+  const history = seedFullHistory();
+  history[20] = { ...history[20], ticker: "MSFT", strategy: "ma_crossover" };
+  await mount("/");
+  const name = "Delete MSFT MA Crossover";
+  expect(screen.queryByRole("button", { name })).toBeNull();
+  fireEvent.click(button("Show all 50"));
+  fireEvent.click(button(name));
+
+  expect(savedRuns()).toHaveLength(49);
+  expect(savedRuns().some((run) => run.id === "older-20")).toBe(false);
+  expect(screen.queryByRole("button", { name })).toBeNull();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(savedRuns()).toEqual(history);
+  expect(button(name)).toBeInTheDocument();
+});
