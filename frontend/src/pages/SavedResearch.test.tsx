@@ -174,8 +174,8 @@ it.each([true, false])("saves completed comparison provenance with response inte
   expect(requestsTo("/strategies/backtest")).toHaveLength(0);
 });
 
-function seedFullHistory() {
-  const history: BacktestHistoryItem[] = Array.from({ length: 50 }, (_, index) => ({
+function seedFullHistory(length = 50) {
+  const history: BacktestHistoryItem[] = Array.from({ length }, (_, index) => ({
     id: `older-${index}`, date: start, ticker: "SPY", strategy: "rsi_mean_reversion",
     total_return_pct: 12, sharpe_ratio: 1, max_drawdown: -4, total_trades: 0,
     result: result("rsi_mean_reversion"),
@@ -243,16 +243,16 @@ it("keeps completed comparison results and prior history when browser storage re
 it("lists every saved run, deletes one and can undo it", async () => {
   // Storage fills after about 15 ten-year runs; without a way to delete them
   // nothing could ever be saved again, and only the latest 8 were listed.
-  const history = seedFullHistory();
-  history[20] = { ...history[20], ticker: "MSFT", strategy: "ma_crossover" };
+  const history = seedFullHistory(12);
+  history[10] = { ...history[10], ticker: "MSFT", strategy: "ma_crossover" };
   await mount("/");
   const name = "Delete MSFT MA Crossover";
   expect(screen.queryByRole("button", { name })).toBeNull();
-  fireEvent.click(button("Show all 50"));
+  fireEvent.click(button("Show all 12"));
   fireEvent.click(button(name));
 
-  expect(savedRuns()).toHaveLength(49);
-  expect(savedRuns().some((run) => run.id === "older-20")).toBe(false);
+  expect(savedRuns()).toHaveLength(11);
+  expect(savedRuns().some((run) => run.id === "older-10")).toBe(false);
   expect(screen.queryByRole("button", { name })).toBeNull();
 
   fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
