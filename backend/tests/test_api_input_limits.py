@@ -9,7 +9,14 @@ import pytest
 
 from alphalab.api.blueprints.backtest import STRATEGY_MAP, _build_strategy_or_400
 from alphalab.api.routes import create_app
-from alphalab.api.validators import MAX_MONTE_CARLO_RUNS, MAX_OPTIMIZE_COMBINATIONS
+from alphalab.api.validators import (
+    MAX_MONTE_CARLO_RUNS,
+    MAX_OPTIMIZE_COMBINATIONS,
+    BacktestRequest,
+    BatchBacktestRequest,
+    CompareRequest,
+    FetchDataRequest,
+)
 
 _BASE = {"ticker": "SPY", "start_date": "2020-01-01", "end_date": "2024-01-01"}
 
@@ -103,3 +110,85 @@ def test_invalid_params_rejected_before_any_data_fetch(client, app, path, target
     )
     assert response.status_code == 400
     assert "Invalid strategy parameters" in response.get_json()["message"]
+
+
+_AXES = {
+    "param1_name": "oversold",
+    "param1_min": 20,
+    "param1_max": 30,
+    "param1_step": 10,
+    "param2_name": "overbought",
+    "param2_min": 70,
+    "param2_max": 80,
+    "param2_step": 10,
+}
+_REQUESTS = {
+    "data/fetch": {"tickers": ["SPY"]},
+    "strategies/backtest": {"strategy": "rsi_mean_reversion"},
+    "strategies/optimize": {
+        "strategy": "rsi_mean_reversion",
+        "param_grid": {"oversold": [30]},
+    },
+    "strategies/optimize/heatmap": {"strategy": "rsi_mean_reversion", **_AXES},
+    "strategies/batch-backtest": {
+        "strategy": "rsi_mean_reversion",
+        "tickers": ["SPY"],
+    },
+    "compare": {"strategies": ["rsi_mean_reversion", "ma_crossover"]},
+}
+
+
+@pytest.mark.parametrize("path", _REQUESTS)
+def test_unusable_dates_and_capital_are_422(app, client, monkeypatch, path):
+    """These used to reach the download code. A bad date was tried three times
+    before failing, and an infinite capital ended in a 500."""
+    monkeypatch.setattr(
+        app.extensions["fetcher"], "fetch", lambda *a, **k: pytest.fail("fetched data")
+    )
+    bad = [
+        ({"start_date": "2024-13-01"}, "YYYY-MM-DD"),
+        ({"end_date": "yesterday"}, "YYYY-MM-DD"),
+        ({"start_date": "2024-01-02"}, "must not be after"),
+    ]
+    if path != "data/fetch":
+        bad += [
+            ({"initial_capital": value}, ">= 1000")
+            for value in (-5, 0, float("inf"), float("nan"))
+        ]
+    for override, message in bad:
+        resp = client.post(
+            f"/api/{path}", json={**_BASE, **_REQUESTS[path], **override}
+        )
+        assert resp.status_code == 422, (path, override)
+        assert message in resp.get_json()["message"]
+
+
+@pytest.mark.parametrize("ticker", ["BRK-B", "^GSPC", "BTC-USD", " spy "])
+def test_yahoo_symbols_are_accepted_everywhere(ticker):
+    dates = {"start_date": "2024-01-02", "end_date": "2024-01-02"}
+    symbol = ticker.strip().upper()
+    assert FetchDataRequest(tickers=[ticker], **dates).tickers == [symbol]
+    request = BacktestRequest(ticker=ticker, strategy="ma_crossover", **dates)
+    assert request.ticker == symbol
+
+
+@pytest.mark.parametrize("ticker", ["", "../x", "A B", "TOOLONG", "AAPL;"])
+def test_unusable_ticker_is_422(client, ticker):
+    for path in ("strategies/backtest", "strategies/optimize", "compare"):
+        resp = client.post(
+            f"/api/{path}", json={**_BASE, **_REQUESTS[path], "ticker": ticker}
+        )
+        assert resp.status_code == 422, path
+        assert "Invalid ticker" in resp.get_json()["message"]
+
+
+def test_repeated_strategies_and_tickers_run_once():
+    dates = {"start_date": "2020-01-01", "end_date": "2024-01-01"}
+    compared = CompareRequest(
+        ticker="SPY", strategies=["rsi_simple", "ma_crossover"] * 20, **dates
+    )
+    assert compared.strategies == ["rsi_simple", "ma_crossover"]
+    batch = BatchBacktestRequest(
+        tickers=["SPY", "spy", "QQQ"], strategy="ma_crossover", **dates
+    )
+    assert batch.tickers == ["SPY", "QQQ"]

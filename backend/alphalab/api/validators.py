@@ -1,9 +1,12 @@
 """Pydantic request/response models for API validation."""
 
+import math
+import re
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     Field,
     TypeAdapter,
@@ -39,10 +42,48 @@ def _normalize_strategy_boolean_param(
     return {**params, field: _coerce_boolean_param(field, params[field])}
 
 
-class FetchDataRequest(BaseModel):
+# Yahoo symbols: AAPL, BRK-B, ^GSPC, BTC-USD, ES=F, 7203.T
+_TICKER_PATTERN = re.compile(r"\^?[A-Z0-9]{1,5}([.=-][A-Z0-9]{1,6})?")
+
+
+def _clean_ticker(value: str) -> str:
+    ticker = value.strip().upper()
+    if not _TICKER_PATTERN.fullmatch(ticker):
+        raise ValueError(f"Invalid ticker: {ticker[:20]}")
+    return ticker
+
+
+def _check_date(value: str) -> str:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        raise ValueError("Date must be in YYYY-MM-DD format") from None
+
+
+def _check_capital(value: float) -> float:
+    if not math.isfinite(value) or value < 1000:
+        raise ValueError("Initial capital must be >= 1000")
+    return value
+
+
+Ticker = Annotated[str, AfterValidator(_clean_ticker)]
+IsoDate = Annotated[str, AfterValidator(_check_date)]
+Capital = Annotated[float, AfterValidator(_check_capital)]
+
+
+class DateRange(BaseModel):
+    start_date: IsoDate
+    end_date: IsoDate
+
+    @model_validator(mode="after")
+    def validate_date_order(self):
+        if self.start_date > self.end_date:
+            raise ValueError("start_date must not be after end_date")
+        return self
+
+
+class FetchDataRequest(DateRange):
     tickers: list[str]
-    start_date: str
-    end_date: str
     interval: str = "1d"
     force_refresh: bool = False
 
@@ -53,22 +94,7 @@ class FetchDataRequest(BaseModel):
             raise ValueError("Must provide at least one ticker")
         if len(v) > 20:
             raise ValueError("Maximum 20 tickers per request")
-        cleaned = []
-        for t in v:
-            t = t.upper().strip()
-            if not t.isalpha() or len(t) > 5:
-                raise ValueError(f"Invalid ticker: {t}")
-            cleaned.append(t)
-        return cleaned
-
-    @field_validator("start_date", "end_date")
-    @classmethod
-    def validate_dates(cls, v):
-        try:
-            datetime.strptime(v, "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("Date must be in YYYY-MM-DD format")
-        return v
+        return [_clean_ticker(ticker) for ticker in v]
 
     @field_validator("interval")
     @classmethod
@@ -153,9 +179,10 @@ class RiskSettings(BaseModel):
         return v
 
 
-class SimulationSettings(BaseModel):
+class SimulationSettings(DateRange):
     """Settings shared by backtests and parameter research."""
 
+    initial_capital: Capital = 100_000
     position_sizing: Literal["equal_weight", "volatility_weighted"] = "equal_weight"
     risk_settings: Optional[RiskSettings] = None
     interval: Optional[str] = None
@@ -217,11 +244,8 @@ MAX_OPTIMIZE_COMBINATIONS = 10_000
 
 
 class BacktestRequest(SimulationSettings):
-    ticker: str
+    ticker: Ticker
     strategy: str
-    start_date: str
-    end_date: str
-    initial_capital: float = 100_000
     params: Optional[dict] = None
     monte_carlo_runs: int = Field(default=0, ge=0, le=MAX_MONTE_CARLO_RUNS)
     monte_carlo_seed: Optional[int] = None
@@ -247,13 +271,6 @@ class BacktestRequest(SimulationSettings):
             raise ValueError(f"Strategy must be one of: {', '.join(allowed)}")
         return v
 
-    @field_validator("initial_capital")
-    @classmethod
-    def validate_capital(cls, v):
-        if v < 1000:
-            raise ValueError("Initial capital must be >= 1000")
-        return v
-
     @field_validator("position_sizing")
     @classmethod
     def validate_sizing(cls, v):
@@ -263,12 +280,9 @@ class BacktestRequest(SimulationSettings):
 
 
 class OptimizeRequest(SimulationSettings):
-    ticker: str
+    ticker: Ticker
     strategy: str
-    start_date: str
-    end_date: str
     param_grid: dict
-    initial_capital: float = 100_000
     optimization_target: str = "sharpe_ratio"
     walk_forward: bool = False
     n_folds: int = 5
@@ -348,10 +362,8 @@ class OptimizeRequest(SimulationSettings):
 class HeatmapRequest(SimulationSettings):
     """Request for parameter heatmap visualization."""
 
-    ticker: str
+    ticker: Ticker
     strategy: str
-    start_date: str
-    end_date: str
     param1_name: str
     param1_min: float
     param1_max: float
@@ -361,7 +373,6 @@ class HeatmapRequest(SimulationSettings):
     param2_max: float
     param2_step: float
     fixed_params: Optional[dict] = None
-    initial_capital: float = 100_000
 
     @field_validator("fixed_params")
     @classmethod
@@ -399,15 +410,13 @@ class HeatmapRequest(SimulationSettings):
 
 
 class CompareRequest(SimulationSettings):
-    ticker: str
+    ticker: Ticker
     strategies: list[str]
-    start_date: str
-    end_date: str
-    initial_capital: float = 100_000
 
     @field_validator("strategies")
     @classmethod
     def validate_strategies(cls, v):
+        v = list(dict.fromkeys(v))
         if len(v) < 2:
             raise ValueError("Need at least 2 strategies to compare")
         return v
@@ -424,9 +433,6 @@ class BatchBacktestRequest(SimulationSettings):
 
     tickers: list[str]
     strategy: str
-    start_date: str
-    end_date: str
-    initial_capital: float = 100_000
     params: Optional[dict] = None
 
     _normalize_params = field_validator("params")(_normalize_strategy_boolean_param)
@@ -447,7 +453,7 @@ class BatchBacktestRequest(SimulationSettings):
             cleaned.append(t)
         if len(cleaned) == 0:
             raise ValueError("Must provide at least one valid ticker")
-        return cleaned
+        return list(dict.fromkeys(cleaned))
 
     @field_validator("strategy")
     @classmethod
